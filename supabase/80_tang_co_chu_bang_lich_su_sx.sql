@@ -1,0 +1,12 @@
+-- =====================================================================
+-- GĐ80 (02/12): "Cho to size chữ lên 1,5 lần nữa" — tiếp nối GĐ79, tăng
+-- thêm 1,5 lần cỡ chữ của bảng lịch sử KẾT QUẢ sản xuất (tab "Kết quả
+-- sản xuất", class CSS .sxh trong index.html).
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa CSS trong index.html.
+-- File .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog.
+--
+-- SỬA: table.sxh — nội dung ô (td) 14px → 21px, tiêu đề (th) 12,5px →
+-- 19px; tăng padding ô (7x9 → 10x12) và min-width bảng (900px → 1200px)
+-- cho cân đối với cỡ chữ mới.
+-- =====================================================================
