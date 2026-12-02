@@ -1,0 +1,31 @@
+-- =====================================================================
+-- GĐ82 (02/12): "Hệ báo cáo điều hành mục chỉ đạo vấn đề tôi cần có mục
+-- xóa toàn bộ, xóa từng hạng mục. Để có thể nhập lại."
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa JS trong index.html (màn
+-- "Báo cáo điều hành" → mục "Hành động tuần tới"). File .sql này chỉ
+-- để ghi lại thay đổi theo đúng quy trình changelog của dự án.
+--
+-- Đã hỏi lại và GĐNM xác nhận phạm vi:
+-- • "Xóa toàn bộ" = xóa các vấn đề ĐANG HIỂN THỊ trong kỳ (tuần/tháng)
+--   đang xem, không đụng tới kỳ khác.
+-- • Chỉ áp dụng cho vấn đề TỰ NHẬP TAY tại đây (issues.source='bcdh')
+--   — vấn đề kéo tự động từ Báo cáo hằng ngày/Hotline của các vị trí
+--   KHÔNG bị xóa ở đây, vẫn phải sửa/xóa đúng màn gốc của nó.
+-- • Xóa vấn đề KHÔNG xóa việc giao (Giao việc/tasks) đã tự tạo kèm khi
+--   thêm vấn đề — việc giao vẫn giữ nguyên ở mục Giao việc & chỉ đạo.
+--
+-- SỬA (index.html):
+-- 1. issRow(i): mỗi dòng vấn đề có source="bcdh" (và chỉ khi isAdmin)
+--    hiện thêm nút "Xóa" ở cột cuối — bấm lần 1 chuyển "Xác nhận
+--    xóa?", bấm lần 2 mới xóa thật (giống pattern xóa 2 bước đang dùng
+--    ở các màn khác trong app).
+-- 2. dhIssuesSection(): thêm nút "Xóa toàn bộ vấn đề tự nhập (N) trong
+--    kỳ này…" (chỉ hiện khi có ít nhất 1 vấn đề source='bcdh' trong kỳ
+--    đang xem) — bấm có hộp xác nhận (confirm), xóa 1 lượt toàn bộ các
+--    vấn đề source='bcdh' đang hiển thị trong X.iss của kỳ đó.
+-- 3. bindKPIBC(): wiring cho 2 nút trên (data-dhissdel, #dhIssDelAll) —
+--    xóa thẳng bằng SB.from("issues").delete(), không gọi rpc riêng vì
+--    chỉ là xóa đơn giản theo id/danh sách id, không có logic nghiệp
+--    vụ phụ cần transaction phía server.
+-- =====================================================================

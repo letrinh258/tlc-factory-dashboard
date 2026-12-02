@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-02T10:29:15Z">
+<meta name="app-build" content="2026-12-02T10:52:08Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -2850,7 +2850,7 @@ function bindBH(){
    GĐ34: BÁO CÁO ĐIỀU HÀNH TLC (thay toàn bộ Báo cáo KPI GĐ30–32)
    25 chỉ tiêu · 5 nhóm · Tuần / Tháng · số liệu từ báo cáo hằng ngày
    ============================================================ */
-const DH={mode:"week",date:null,charts:[],x:null,tgOpen:false,wkOpen:false,issOpen:false};
+const DH={mode:"week",date:null,charts:[],x:null,tgOpen:false,wkOpen:false,issOpen:false,issDel:null};
 const DH_SECS=[[1,"Sản lượng & giao hàng"],[2,"Năng suất & con người"],[3,"Chất lượng"],[4,"Chi phí & tài sản"],[5,"Cung ứng & điều độ sản xuất"]];
 const DH_KEYS=["kh_sl","tp_kh","tp_kh_pl","tp_ngoai_pl","tp_ngoai","don_cham","don_cham_ck","ton_kh","sl_sx","sx_tong","std_h","gio_cong","dung_tb","dung_loi","dung_vt","dung_line","vt_dung","ld_bq","ld_nghi","tai_nan","iqc_kiem","iqc_kd","iqc_ton","pqc_loi","fpy_kiem","fpy_dat","bh_quahan","kk_ma","kk_lech","kk_gt","cp_yc","cp_dung","vt_thieu","phe_pham_ngay"];
 /* ô nhập trong Báo cáo hằng ngày (lưu vào daily_reports.metrics, khóa dh_*) */
@@ -3034,9 +3034,10 @@ async function viewKPIBC(){
     return `<div class="dh-tile" id="dht${x.i.s}" style="border-left-color:${bc}"><span class="pill p-${DH_PILL[x.st]} dh-badge">${nod?"Chưa có SL":DH_ST[x.st]}</span><div class="dh-nm">${esc(x.i.n)}</div>
      <div class="dh-val">${nod?"—":fmt(x.v,x.i.d)}<small>${esc(x.i.u)}</small></div><div class="small">${tg}</div>${x.i.sb&&!nod?`<div class="small" style="color:var(--fg)">${x.i.sb(A)}</div>`:""}</div>`};
   const issRow=i=>{const ind=DH_BY[i.kpi_stt];const sc=dhDone(i.status)?"ok":i._late?"bad":i.status==="processing"?"warn":"none";
+    const canDel=isAdmin&&i.source==="bcdh"; // GĐ82 (02/12): chỉ cho xóa vấn đề tự nhập tại Báo cáo điều hành, không đụng vấn đề kéo từ nơi khác
     return `<tr${i._late?' style="background:var(--bad-bg)"':""}><td class="mono">${esc(i.code)}${i._carry?`<div class="small">Tồn từ ${dm(i.open_date)}</div>`:""}</td><td>${ind?esc(ind.n):'<span class="small">Chưa gắn chỉ tiêu</span>'}</td><td>${esc(i.description)}</td><td>${esc(i.initial_cause||"")}</td>
      <td>${esc(i.dept_name||i.report_code||"")}</td><td>${esc(i.root_fix||i.temp_action||"")}</td><td>${esc(i.owner_name||"")}</td><td class="num">${i.due_date?dmy(i.due_date):"—"}${i._late?'<div><span class="pill p-bad">Quá hạn</span></div>':""}</td>
-     <td><span class="pill p-${sc}">${esc(ttName(L4.vdTT,i.status))}</span></td></tr>`};
+     <td><span class="pill p-${sc}">${esc(ttName(L4.vdTT,i.status))}</span></td>${isAdmin?`<td>${canDel?`<button class="btn ghost" type="button" data-dhissdel="${i.id}" style="padding:3px 9px;color:var(--bad)">${DH.issDel===i.id?"Xác nhận xóa?":"Xóa"}</button>`:""}</td>`:""}</tr>`};
   const sec=([sid,sname])=>{const inds=sts.filter(x=>x.i.sec===sid);const iss=X.iss.filter(i=>i._sec===sid);
     return `<section class="dh-sec" id="dhs${sid}"><div class="dh-sech"><h2>${sid}. ${esc(sname)}</h2><span class="small">Đạt ${inds.filter(x=>x.st==="g").length}/${inds.length} · Không đạt ${inds.filter(x=>x.st==="r").length} · Vấn đề ${iss.length}</span></div><div class="dh-secb">
      <div class="dh-tiles">${inds.map(tile).join("")}</div>
@@ -3083,11 +3084,14 @@ function dhWeeklyForm(X){
 }
 function dhIssuesSection(X,isAdmin,issRow){
   const iss=X.iss;
+  const delCount=iss.filter(i=>i.source==="bcdh").length; // GĐ82: chỉ đếm/xóa vấn đề tự nhập tại đây
   const assignPs=assignablePositions();
   return `<section class="dh-sec" id="dhsIss"><div class="dh-sech"><h2>Hành động tuần tới</h2><span class="small">Đang mở ${iss.filter(i=>!dhDone(i.status)).length} · Tổng ${iss.length}</span></div><div class="dh-secb">
    <p class="small" style="margin-top:0">Mục này GĐNM tự nhập tay toàn bộ ở đây (không lấy tự động từ mục 2 Báo cáo hằng ngày của các vị trí) — mỗi vấn đề nhập vào sẽ tự động giao việc cho vị trí phụ trách.</p>
-   <div class="tbl"><table><tr><th>Mã VĐ</th><th>Chỉ tiêu</th><th>Vấn đề phát sinh</th><th>Nguyên nhân</th><th>Bộ phận chủ trì</th><th>Hành động khắc phục</th><th>Người phụ trách</th><th>Hạn hoàn thành</th><th>Trạng thái</th></tr>
-    ${iss.length?iss.map(issRow).join(""):`<tr><td colspan="9" class="empty">Chưa ghi nhận vấn đề nào trong kỳ</td></tr>`}</table></div>
+   ${isAdmin&&delCount?`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button class="btn ghost" type="button" id="dhIssDelAll" style="color:var(--bad)">Xóa toàn bộ vấn đề tự nhập (${delCount}) trong kỳ này…</button><span class="msg" id="dhIssDelAllMsg" role="status"></span></div>`:""}
+   <div class="tbl"><table><tr><th>Mã VĐ</th><th>Chỉ tiêu</th><th>Vấn đề phát sinh</th><th>Nguyên nhân</th><th>Bộ phận chủ trì</th><th>Hành động khắc phục</th><th>Người phụ trách</th><th>Hạn hoàn thành</th><th>Trạng thái</th>${isAdmin?"<th></th>":""}</tr>
+    ${iss.length?iss.map(issRow).join(""):`<tr><td colspan="${isAdmin?10:9}" class="empty">Chưa ghi nhận vấn đề nào trong kỳ</td></tr>`}</table></div>
+   ${isAdmin?`<p class="small" style="margin:6px 0 0">Nút "Xóa" chỉ áp dụng cho vấn đề tự nhập tại đây — vấn đề kéo từ Báo cáo hằng ngày/Hotline sửa/xóa ở đúng màn gốc của nó. Xóa vấn đề không xóa việc giao (Giao việc) đã tạo kèm.</p>`:""}
    ${isAdmin?`<details class="card" style="margin-top:12px" ${DH.issOpen?"open":""} id="dhIss"><summary style="cursor:pointer;font-weight:600">Thêm vấn đề (tự nhập tay — tự động giao việc cho vị trí phụ trách)</summary>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:8px">
      <div class="fld" style="grid-column:1/-1"><label for="di_desc">Vấn đề phát sinh *</label><textarea id="di_desc" rows="2"></textarea></div>
@@ -3132,6 +3136,19 @@ function bindKPIBC(){
     ws.disabled=true;setMsg("dhWkMsg","Đang lưu…");
     try{await q(SB.from("bcdh_weekly").upsert(rows,{onConflict:"week_start,key"}).select("key"));toast("Đã lưu số tuần");render()}catch(e){setMsg("dhWkMsg",sbErr(e),"bad");ws.disabled=false}};
   const di=$("#dhIss");if(di)di.ontoggle=()=>{DH.issOpen=di.open};
+  // GĐ82 (02/12): xóa từng vấn đề tự nhập (2 bước xác nhận) + xóa toàn
+  // bộ vấn đề tự nhập đang hiển thị trong kỳ — chỉ tác động vấn đề
+  // source="bcdh", KHÔNG xóa việc giao (Giao việc) đã tạo kèm.
+  document.querySelectorAll("[data-dhissdel]").forEach(b=>b.onclick=async()=>{
+    const id=+b.dataset.dhissdel;
+    if(DH.issDel!==id){DH.issDel=id;render();return}
+    try{await q(SB.from("issues").delete().eq("id",id));DH.issDel=null;toast("Đã xóa vấn đề");render()}catch(e){toast(sbErr(e))}});
+  const dall=$("#dhIssDelAll");if(dall)dall.onclick=async()=>{
+    const ids=(DH.x.iss||[]).filter(i=>i.source==="bcdh").map(i=>i.id);
+    if(!ids.length)return;
+    if(!confirm(`Xóa toàn bộ ${ids.length} vấn đề tự nhập trong kỳ này? Không thể hoàn tác. (Không xóa việc giao đã tạo kèm.)`))return;
+    dall.disabled=true;setMsg("dhIssDelAllMsg","Đang xóa…");
+    try{await q(SB.from("issues").delete().in("id",ids));toast("Đã xóa "+ids.length+" vấn đề");render()}catch(e){setMsg("dhIssDelAllMsg",sbErr(e),"bad");dall.disabled=false}};
   const ds=$("#diSave");if(ds)ds.onclick=async()=>{
     document.querySelectorAll("#dhIss .err").forEach(x=>x.classList.remove("err"));
     const desc=$("#di_desc").value.trim(),cause=$("#di_cause").value.trim(),to=$("#di_to").value,own=$("#di_own").value.trim(),fix=$("#di_fix").value.trim(),due=$("#di_due").value,st=$("#di_st").value,kpi=$("#di_kpi").value;
