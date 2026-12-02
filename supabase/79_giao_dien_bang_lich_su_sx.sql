@@ -1,0 +1,29 @@
+-- =====================================================================
+-- GĐ79 (02/12): "Phần hiển thị lịch sử, sắp xếp cho size chữ to hơn.
+-- cột từ trên xuống dưới thẳng hàng cho dễ nhìn. cột KH thẳng KH, cột
+-- Đạt thẳng cột Đạt... Và chuyển cột NS thực/ĐM sau cột Đạt."
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa CSS + HTML trong
+-- index.html (tab "Kết quả sản xuất" ở Form A, phần bảng chi tiết từng
+-- lệnh trong mỗi ngày/tổ — hàm grpCard() bên trong sxHistTabHTML()).
+-- File .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog
+-- của dự án.
+--
+-- NGUYÊN NHÂN LỆCH CỘT: mỗi lệnh sản xuất trong 1 ngày/tổ được render
+-- thành 1 bảng <table> RIÊNG (xếp chồng lên nhau theo chiều dọc). Bảng
+-- HTML mặc định tự co giãn độ rộng cột theo nội dung CỦA RIÊNG BẢNG ĐÓ
+-- (table-layout: auto), nên bảng ít chữ và bảng nhiều chữ co giãn khác
+-- nhau → cột KH/Đạt/... của 2 lệnh liền kề không thẳng hàng.
+--
+-- SỬA:
+-- 1. CSS mới .sxh (chỉ áp dụng cho đúng bảng lịch sử này, không ảnh
+--    hưởng các bảng khác trong app): table-layout:fixed, cỡ chữ
+--    14px (tiêu đề 12,5px) to hơn mặc định (12,5px/11,5px).
+-- 2. Mỗi cột có 1 class riêng (c-code, c-name, c-kh, c-dat, c-ns,
+--    c-ngop, c-ngncc, c-nguoi, c-dung, c-note) với % độ rộng CỐ ĐỊNH,
+--    giống nhau cho MỌI bảng lệnh → cột thẳng hàng từ trên xuống dưới
+--    dù bảng của lệnh khác có ít/nhiều chữ hơn.
+-- 3. Đổi thứ tự cột: "NS thực/ĐM" chuyển lên ngay sau "Đạt" (trước đây
+--    nằm cuối, sau "Người × giờ"). Thứ tự mới: Mã SP, Tên, KH, Đạt,
+--    NS thực/ĐM, NG thao tác, NG NCC, Người × giờ, Dừng máy, Ghi chú.
+-- =====================================================================
