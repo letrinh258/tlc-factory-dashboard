@@ -1,0 +1,19 @@
+-- =====================================================================
+-- GĐ83 (02/12): Báo lỗi tiếp GĐ82 — "Vẫn chưa thấy nút xóa" ở mục
+-- "Hành động tuần tới" (Báo cáo điều hành).
+--
+-- NGUYÊN NHÂN THẬT SỰ: RPC bcdh_data(d1,d2) — nguồn dữ liệu duy nhất
+-- cho mục này — vốn ĐÃ lọc đúng "where s.source = 'bcdh'" trong câu
+-- truy vấn issues (nên mọi vấn đề hiển thị ở bảng này chắc chắn là tự
+-- nhập tại đây, KHÔNG hề lẫn vấn đề từ Báo cáo hằng ngày/Hotline như
+-- đã hiểu nhầm lúc hỏi lại GĐNM ở GĐ82). Nhưng danh sách CỘT trả về
+-- của RPC lại KHÔNG có cột "source" — nên phía frontend (i.source)
+-- luôn là undefined, điều kiện hiện nút xóa (canDel = isAdmin &&
+-- i.source==="bcdh") luôn sai → nút xóa (từng dòng & toàn bộ) không
+-- bao giờ hiện, dù code JS ở GĐ82 đã đúng logic.
+--
+-- SỬA: thêm "s.source" vào danh sách cột SELECT của subquery issues
+-- trong bcdh_data(). Không đổi logic lọc WHERE (vẫn như cũ, vẫn chỉ
+-- trả về vấn đề source='bcdh'), chỉ bổ sung để RPC trả cột source cho
+-- JS dùng. Không cần sửa gì thêm ở index.html — code JS GĐ82 đã đúng.
+-- =====================================================================
