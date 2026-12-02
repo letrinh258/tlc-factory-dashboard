@@ -1,0 +1,27 @@
+-- =====================================================================
+-- GĐ81 (02/12): Báo lỗi — cột "Năng suất (%)" ở file Excel xuất ra
+-- (nút "⬇ Xuất Excel", tab Kết quả sản xuất) hiển thị số vô lý
+-- (9694%, 10314%...), không khớp % hiển thị trên báo cáo app.
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa hàm JS sxHistExport()
+-- trong index.html. File .sql này chỉ để ghi lại thay đổi theo đúng
+-- quy trình changelog của dự án.
+--
+-- NGUYÊN NHÂN (lỗi do GĐ78): hàm dựng sheet bằng 2 lệnh ghi đè nhau —
+-- json_to_sheet(rows,...) dựng header ở dòng 1 + dữ liệu từ dòng 2,
+-- sau đó sheet_add_json(ws, rows, {origin:"A2", skipHeader:false})
+-- ghi THÊM 1 header + TOÀN BỘ dữ liệu NỐI TIẾP từ dòng 2 — đẩy lệch
+-- toàn bộ dữ liệu xuống thêm 1 dòng và tạo ra 2 dòng tiêu đề chồng
+-- nhau. Công thức Năng suất lại tính theo vị trí dòng CŨ (trước khi
+-- bị đẩy lệch) → vô tình tham chiếu nhầm sang dòng của mã hàng KHÁC,
+-- cho ra số vô lý.
+--
+-- SỬA: dựng sheet 1 LƯỢT DUY NHẤT — dòng 1 = ghi chú công thức, dòng 2
+-- = header cột (bằng aoa_to_sheet), dòng 3 trở đi = dữ liệu (bằng
+-- sheet_add_json với skipHeader:true, origin "A3", KHÔNG ghi header
+-- lần 2). Công thức Năng suất (%) tham chiếu đúng dòng dữ liệu thực tế
+-- (row = i+3). Đã kiểm tra lại bằng cách dựng thử 1 dòng mẫu (Đạt=570,
+-- Số người=6, Giờ công=4, Định mức=40) và chạy công thức qua
+-- LibreOffice: ra đúng 59,375% — khớp với cách tính trong app
+-- (SL đạt ÷ (Số người × Giờ công) ÷ Định mức × 100).
+-- =====================================================================

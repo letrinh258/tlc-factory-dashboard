@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-02T10:20:55Z">
+<meta name="app-build" content="2026-12-02T10:29:15Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -2217,22 +2217,26 @@ function sxHistExport(){
       });
     });
   });
+  const HEADERS=["Ngày","Line","Mã lệnh","Loại lệnh","Mã SP","Tên SP","KH","Đạt","% KH","Số người","Giờ bắt đầu","Giờ kết thúc","Giờ nghỉ (phút)","Giờ công","NG thao tác","Mô tả NG thao tác","NG NCC","Mô tả NG NCC","Dừng máy (phút)","Nguyên nhân dừng máy","Hàng trả lại?","Định mức áp dụng (sp/giờ/người)","Năng suất (%)","Ghi chú"];
   const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.json_to_sheet(rows,{header:["Ngày","Line","Mã lệnh","Loại lệnh","Mã SP","Tên SP","KH","Đạt","% KH","Số người","Giờ bắt đầu","Giờ kết thúc","Giờ nghỉ (phút)","Giờ công","NG thao tác","Mô tả NG thao tác","NG NCC","Mô tả NG NCC","Dừng máy (phút)","Nguyên nhân dừng máy","Hàng trả lại?","Định mức áp dụng (sp/giờ/người)","Năng suất (%)","Ghi chú"]});
-  // Chèn 1 dòng ghi chú công thức ngay trên header (đẩy header + dữ liệu
-  // xuống 1 dòng) để không phải mở từng ô mới hiểu cách tính.
-  XLSX.utils.sheet_add_aoa(ws,[["Năng suất (%) = SL đạt ÷ (Số người × Giờ công) ÷ Định mức áp dụng × 100. Mã chưa có định mức để trống cột Năng suất."]],{origin:"A1"});
-  XLSX.utils.sheet_add_json(ws,rows,{header:["Ngày","Line","Mã lệnh","Loại lệnh","Mã SP","Tên SP","KH","Đạt","% KH","Số người","Giờ bắt đầu","Giờ kết thúc","Giờ nghỉ (phút)","Giờ công","NG thao tác","Mô tả NG thao tác","NG NCC","Mô tả NG NCC","Dừng máy (phút)","Nguyên nhân dừng máy","Hàng trả lại?","Định mức áp dụng (sp/giờ/người)","Năng suất (%)","Ghi chú"],origin:"A2",skipHeader:false});
+  // Dòng 1 = ghi chú công thức, dòng 2 = header cột, dòng 3 trở đi = dữ
+  // liệu — dựng bằng 1 lượt duy nhất (aoa_to_sheet rồi add_json nối
+  // tiếp, KHÔNG ghi đè header 2 lần) để không bị lệch dòng/cột.
+  const ws=XLSX.utils.aoa_to_sheet([
+    ["Năng suất (%) = SL đạt ÷ (Số người × Giờ công) ÷ Định mức áp dụng × 100. Mã chưa có định mức để trống cột Năng suất."],
+    HEADERS
+  ]);
+  XLSX.utils.sheet_add_json(ws,rows,{header:HEADERS,skipHeader:true,origin:"A3"});
   // Cột: H=Đạt, J=Số người, N=Giờ công, V=Định mức áp dụng, W=Năng suất(%)
   // — công thức Excel thật, ô trống khi chưa có định mức/số người/giờ công.
   rows.forEach((r,i)=>{
-    const row=i+3; // +1 header công thức, +1 header cột, +1 1-based
-    const h=r["Đạt"],j=r["Số người"],n=r["Giờ công"],v=r["Định mức áp dụng (sp/giờ/người)"];
+    const row=i+3; // dòng 1 = ghi chú, dòng 2 = header, dòng 3 = bản ghi đầu tiên (1-based)
+    const j=r["Số người"],n=r["Giờ công"],v=r["Định mức áp dụng (sp/giờ/người)"];
     if(v!=null&&j>0&&n>0){
       ws["W"+row]={t:"n",f:`H${row}/(J${row}*N${row})/V${row}*100`};
     }
   });
-  if(!ws["!ref"]||true){const range=XLSX.utils.decode_range(ws["!ref"]);range.e.r=Math.max(range.e.r,rows.length+1);ws["!ref"]=XLSX.utils.encode_range(range);}
+  const range=XLSX.utils.decode_range(ws["!ref"]);range.e.r=Math.max(range.e.r,rows.length+2);ws["!ref"]=XLSX.utils.encode_range(range);
   ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:23}}];
   ws["!cols"]=[12,16,16,18,16,30,8,8,8,10,12,12,12,10,12,24,10,20,12,18,12,20,12,30].map(w=>({wch:w}));
   XLSX.utils.book_append_sheet(wb,ws,"Lich su SX");
