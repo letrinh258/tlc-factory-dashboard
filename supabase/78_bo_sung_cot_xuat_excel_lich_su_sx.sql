@@ -1,0 +1,36 @@
+-- =====================================================================
+-- GĐ78 (02/12): "ở kết quả sản xuất có nút xuất excel, tôi cần 1 mã
+-- hàng có đủ thông tin như trên app đã nhập và nằm trên một dòng" +
+-- "Bổ sung cột tính hiệu suất (nó hiển thị cả công thức, cách tính)".
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa hàm JS sxHistExport()
+-- trong index.html (nút "⬇ Xuất Excel" ở tab "Kết quả sản xuất", Form A).
+-- File .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog
+-- của dự án.
+--
+-- TRƯỚC: file Excel xuất ra mỗi dòng mã hàng chỉ có 17 cột, thiếu nhiều
+-- thông tin đã nhập trên app (giờ bắt đầu/kết thúc/nghỉ, nguyên nhân
+-- dừng máy, có phải hàng trả lại hay không) và không có cột năng suất.
+--
+-- SAU: mỗi dòng mã hàng/lệnh/ngày xuất đủ các cột đã nhập trên app,
+-- theo đúng thứ tự đã duyệt qua 2 bảng ví dụ:
+--   Ngày, Line, Mã lệnh, Loại lệnh, Mã SP, Tên SP, KH, Đạt, % KH,
+--   Số người, Giờ bắt đầu, Giờ kết thúc, Giờ nghỉ (phút), Giờ công,
+--   NG thao tác, Mô tả NG thao tác, NG NCC, Mô tả NG NCC,
+--   Dừng máy (phút), Nguyên nhân dừng máy, Hàng trả lại?,
+--   Định mức áp dụng (sp/giờ/người), Năng suất (%), Ghi chú.
+--
+-- 2 cột mới quan trọng:
+-- • "Định mức áp dụng (sp/giờ/người)" = định mức niêm yết của mã SP,
+--   nhân 0,7 nếu dòng đó là "hàng trả lại" (is_rework=true, theo đúng
+--   quy tắc đã áp dụng ở GĐ77) — để trống nếu mã chưa có định mức.
+-- • "Năng suất (%)" — KHÔNG phải số tính sẵn, mà là CÔNG THỨC EXCEL
+--   THẬT ghi thẳng vào ô (XLSX.utils.sheet writing {t:'n', f:'...'}):
+--       = Đạt ÷ (Số người × Giờ công) ÷ Định mức áp dụng × 100
+--   Mở file lên bấm vào ô sẽ thấy công thức; nếu sửa KH/Đạt/Số người/
+--   Giờ công ngay trong Excel, cột Năng suất tự tính lại. Dòng ghi chú
+--   giải thích công thức được chèn ngay trên hàng tiêu đề (dòng 1).
+--
+-- Không phải mã nào cũng có định mức/đủ số người/giờ công → các dòng
+-- đó để trống cột Năng suất (không phải lỗi #DIV/0!).
+-- =====================================================================

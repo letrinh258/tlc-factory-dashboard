@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-11-28T04:43:21Z">
+<meta name="app-build" content="2026-12-02T10:12:57Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -2155,9 +2155,14 @@ function bindSxHist(){
   const t=$("#sxHistTo");if(t)t.onchange=()=>{SXF.histTo=t.value;render()};
   const ex=$("#sxHistExportBtn");if(ex)ex.onclick=()=>{sxHistExport();toast("Đã xuất Excel")};
 }
-// GĐ48 (23/11): Xuất Excel lịch sử KẾT QUẢ sản xuất — 1 dòng/mã sản phẩm
-// trong 1 lệnh của 1 ngày, đủ cột để lọc/pivot lại trong Excel. Dùng lại
-// dữ liệu vừa render (SXH._x), không truy vấn lại DB.
+// GĐ48 (23/11), cập nhật GĐ78 (02/12): Xuất Excel lịch sử KẾT QUẢ sản
+// xuất — 1 dòng/mã sản phẩm trong 1 lệnh của 1 ngày, đủ cột đúng như đã
+// nhập trên app (giờ bắt đầu/kết thúc/nghỉ, nguyên nhân dừng máy, hàng
+// trả lại) + 2 cột năng suất: "Định mức áp dụng" (đã nhân 0,7 nếu là
+// hàng trả lại) và "Năng suất (%)" — cột này chứa CÔNG THỨC EXCEL THẬT
+// (không phải số cố định) để mở file lên bấm vào ô là thấy ngay cách
+// tính, và tự cập nhật nếu sửa KH/Đạt/Số người/Giờ công ngay trong
+// Excel. Dùng lại dữ liệu vừa render (SXH._x), không truy vấn lại DB.
 function sxHistExport(){
   const x=SXH._x;if(!x||!x.dates.length)return;
   const{byDate,dates,C,from,to}=x;
@@ -2168,6 +2173,8 @@ function sxHistExport(){
         g.rows.slice().sort((a,b)=>a.product_code<b.product_code?-1:a.product_code>b.product_code?1:0).forEach(r=>{
           const p=C.byCode[r.product_code]||{};
           const kh=g.qtyMap[r.product_code];
+          const hrs=(+r.hours||0)+(+r.ot_hours||0);
+          const normApplied=p.norm_per_hour!=null?(+p.norm_per_hour*(r.is_rework?0.7:1)):null;
           rows.push({
             "Ngày":dmyS(d),
             "Line":lineOptsName(+l),
@@ -2178,13 +2185,20 @@ function sxHistExport(){
             "KH":kh!=null?kh:"",
             "Đạt":+r.good_qty||0,
             "% KH":kh?Math.round((+r.good_qty||0)/kh*1000)/10:"",
+            "Số người":+r.headcount||0,
+            "Giờ bắt đầu":(r.start_time||"").slice(0,5),
+            "Giờ kết thúc":(r.end_time||"").slice(0,5),
+            "Giờ nghỉ (phút)":+r.break_min||0,
+            "Giờ công":hrs,
             "NG thao tác":+r.ng_op||0,
             "Mô tả NG thao tác":r.defect_op||"",
             "NG NCC":+r.ng_sup||0,
             "Mô tả NG NCC":r.defect_sup||"",
-            "Số người":r.headcount||"",
-            "Giờ công":(+r.hours||0)+(+r.ot_hours||0),
             "Dừng máy (phút)":+r.downtime_min||0,
+            "Nguyên nhân dừng máy":r.downtime_reason||"",
+            "Hàng trả lại?":r.is_rework?"Có":"Không",
+            "Định mức áp dụng (sp/giờ/người)":normApplied,
+            "Năng suất (%)":null, // điền công thức bên dưới, không phải số cố định
             "Ghi chú":r.note||""
           });
         });
@@ -2192,8 +2206,23 @@ function sxHistExport(){
     });
   });
   const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.json_to_sheet(rows);
-  ws["!cols"]=[12,16,16,18,16,30,8,8,8,12,24,10,20,10,10,14,30].map(w=>({wch:w}));
+  const ws=XLSX.utils.json_to_sheet(rows,{header:["Ngày","Line","Mã lệnh","Loại lệnh","Mã SP","Tên SP","KH","Đạt","% KH","Số người","Giờ bắt đầu","Giờ kết thúc","Giờ nghỉ (phút)","Giờ công","NG thao tác","Mô tả NG thao tác","NG NCC","Mô tả NG NCC","Dừng máy (phút)","Nguyên nhân dừng máy","Hàng trả lại?","Định mức áp dụng (sp/giờ/người)","Năng suất (%)","Ghi chú"]});
+  // Chèn 1 dòng ghi chú công thức ngay trên header (đẩy header + dữ liệu
+  // xuống 1 dòng) để không phải mở từng ô mới hiểu cách tính.
+  XLSX.utils.sheet_add_aoa(ws,[["Năng suất (%) = SL đạt ÷ (Số người × Giờ công) ÷ Định mức áp dụng × 100. Mã chưa có định mức để trống cột Năng suất."]],{origin:"A1"});
+  XLSX.utils.sheet_add_json(ws,rows,{header:["Ngày","Line","Mã lệnh","Loại lệnh","Mã SP","Tên SP","KH","Đạt","% KH","Số người","Giờ bắt đầu","Giờ kết thúc","Giờ nghỉ (phút)","Giờ công","NG thao tác","Mô tả NG thao tác","NG NCC","Mô tả NG NCC","Dừng máy (phút)","Nguyên nhân dừng máy","Hàng trả lại?","Định mức áp dụng (sp/giờ/người)","Năng suất (%)","Ghi chú"],origin:"A2",skipHeader:false});
+  // Cột: H=Đạt, J=Số người, N=Giờ công, V=Định mức áp dụng, W=Năng suất(%)
+  // — công thức Excel thật, ô trống khi chưa có định mức/số người/giờ công.
+  rows.forEach((r,i)=>{
+    const row=i+3; // +1 header công thức, +1 header cột, +1 1-based
+    const h=r["Đạt"],j=r["Số người"],n=r["Giờ công"],v=r["Định mức áp dụng (sp/giờ/người)"];
+    if(v!=null&&j>0&&n>0){
+      ws["W"+row]={t:"n",f:`H${row}/(J${row}*N${row})/V${row}*100`};
+    }
+  });
+  if(!ws["!ref"]||true){const range=XLSX.utils.decode_range(ws["!ref"]);range.e.r=Math.max(range.e.r,rows.length+1);ws["!ref"]=XLSX.utils.encode_range(range);}
+  ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:23}}];
+  ws["!cols"]=[12,16,16,18,16,30,8,8,8,10,12,12,12,10,12,24,10,20,12,18,12,20,12,30].map(w=>({wch:w}));
   XLSX.utils.book_append_sheet(wb,ws,"Lich su SX");
   XLSX.writeFile(wb,`LichSuKetQuaSanXuat_${from}_${to}_${yymmdd(todayISO())}.xlsx`);
 }
