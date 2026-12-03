@@ -1,0 +1,19 @@
+-- =====================================================================
+-- GĐ90 (03/12): "Hãy lấy số lượng thực đạt. không lấy số lượng nhập
+-- kho" — chỉ tiêu "SL nhập kho TP so KH" trong Báo cáo điều hành trước
+-- đây lấy actual từ wh_entries (Kho TP nhập, kind='receipt_sx'), khác
+-- với SL đạt sản xuất trên chuyền (Form A, production_reports.good_qty)
+-- nên 2 số không khớp (vd 30/11: 9.221 nhập kho vs 37.601 SL đạt, cùng
+-- KH 37.611) — có độ trễ giữa làm xong trên chuyền và Kho nhập liệu.
+-- GĐNM yêu cầu đổi hẳn sang dùng SL THỰC ĐẠT trên chuyền, bỏ nguồn Kho.
+--
+-- SỬA: bcdh_data() — bỏ CTE whtp (wh_entries), đổi tp_total = SL đạt
+-- CỦA LỆNH TRONG KH (sl_sx trừ sx_ngoai của lệnh 'overflow') — giữ
+-- đúng tinh thần cũ: "ngoài KH" (sx_ngoai) vẫn tính riêng, không cộng
+-- trùng vào "TP theo KH". Giữ nguyên tên trường tp_total nên KHÔNG cần
+-- sửa code frontend (biểu đồ "Sản lượng TP nhập kho" + "% hoàn thành
+-- KH" dùng đúng tên này, tự động đổi theo).
+--
+-- ĐÃ KIỂM TRA lại ngày 30/11/2026: KH 37.611, tp_total mới = 37.601
+-- (= sl_sx 37.601 − sx_ngoai 0), khớp đúng 99,97% như Form A.
+-- =====================================================================
