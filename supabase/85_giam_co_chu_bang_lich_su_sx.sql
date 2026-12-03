@@ -1,0 +1,13 @@
+-- =====================================================================
+-- GĐ85 (03/12): "Giảm kích thước phần lịch sử sản xuất xuống 0.8 lần"
+-- — tiếp nối GĐ79/80, giảm cỡ chữ bảng lịch sử KẾT QUẢ sản xuất (tab
+-- "Kết quả sản xuất", class CSS .sxh trong index.html) còn 0,8 lần so
+-- với mức hiện tại (sau GĐ80).
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa CSS trong index.html.
+-- File .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog.
+--
+-- SỬA: table.sxh — nội dung ô (td) 21px → 16,8px, tiêu đề (th) 19px →
+-- 15,2px; giảm padding ô (10x12 → 8x10) và min-width bảng (1200px →
+-- 960px) theo cùng tỉ lệ 0,8.
+-- =====================================================================
