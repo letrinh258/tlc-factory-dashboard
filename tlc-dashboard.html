@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-03T09:16:52Z">
+<meta name="app-build" content="2026-12-03T09:41:52Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -1988,6 +1988,18 @@ async function viewSx(){
   // hôm nay — linePulledMap cộng dồn pulled_qty theo item_code, chỉ trong
   // phạm vi line L (không gồm lệnh của line khác dùng chung mã).
   const linePulledMap={};lsxBatchesDate.filter(b=>b.line_id===L).forEach(b=>(b.production_orders||[]).forEach(o=>{linePulledMap[o.item_code]=(linePulledMap[o.item_code]||0)+(+o.pulled_qty||0)}));
+  // GĐ88 (03/12): mã có từ 2 LỆNH RIÊNG trở lên trên CÙNG LINE/NGÀY (vd
+  // LSX12/26-010 và LSX12/26-012 cùng làm 1 mã) — trước đây lineKhMap
+  // gộp chung KH của mọi lệnh làm mã đó, khiến cả 2 dòng báo cáo (dù
+  // khác lệnh, khác SL thực tế) đều hiện CÙNG 1 SL KH gộp. Nay tách
+  // riêng theo ĐÚNG order_batch_id của từng dòng — NHƯNG chỉ khi TẤT
+  // CẢ dòng báo cáo của mã đó (trên line này) đều đã gắn order_batch_id
+  // rõ ràng (tránh suy đoán sai với dòng cũ nhập trước khi có lệnh,
+  // lý do GĐ68 từng bỏ cách tra theo order_batch_id).
+  const lineCodeBatchCount={};lsxBatchesDate.filter(b=>b.line_id===L).forEach(b=>(b.production_orders||[]).forEach(o=>{lineCodeBatchCount[o.item_code]=(lineCodeBatchCount[o.item_code]||0)+1}));
+  const lineCodeAllTagged={};lineRows.forEach(r=>{if(lineCodeBatchCount[r.product_code]>1&&lineCodeAllTagged[r.product_code]!==false)lineCodeAllTagged[r.product_code]=r.order_batch_id!=null});
+  const batchItemQty={};lsxBatchesDate.forEach(b=>(b.production_orders||[]).forEach(o=>{batchItemQty[b.id+"|"+o.item_code]=+o.qty_planned||0}));
+  const khByBatch=(code,batchId)=>lineCodeBatchCount[code]>1&&lineCodeAllTagged[code]&&batchId!=null?batchItemQty[batchId+"|"+code]:undefined;
   // GĐ45 (22/11): cảnh báo "Không có lệnh SX" KHÔNG được chỉ dựa vào cột
   // order_batch_id (có thể null dù lệnh thực sự tồn tại — vd dòng Form A
   // nhập trước khi KHSX gắn lệnh, hoặc nhập tay trùng đúng mã của 1 lệnh
@@ -2060,7 +2072,8 @@ async function viewSx(){
     // — vd lệnh bị chia cho 2 line, line này chỉ hiện đúng phần KH đã
     // nhận (860), không hiện tổng gộp mọi line (2.194). Chỉ dùng khMap
     // (tổng) khi line này KHÔNG có lệnh riêng cho mã đó.
-    const rowKh=r.product_code in lineKhMap?lineKhMap[r.product_code]:(r.product_code in khMap?khMap[r.product_code]:null);
+    const byBatch=khByBatch(r.product_code,r.order_batch_id);
+    const rowKh=byBatch!==undefined?byBatch:(r.product_code in lineKhMap?lineKhMap[r.product_code]:(r.product_code in khMap?khMap[r.product_code]:null));
     const rowPulled=linePulledMap[r.product_code]||0;
     const c=sxCalc(rowKh!=null?{...r,plan_qty:rowKh}:r,p.norm_per_hour);
     return `<tr><td><b class="mono">${esc(r.product_code)}</b><br><span class="small">${esc(p.name||"")}</span>${r.order_batch_id?(dupCodes.has(r.product_code)?`<br><span class="pill p-none">${esc(lineBatchCodes[r.order_batch_id]||"lệnh #"+r.order_batch_id)}</span>`:""):hasLenh(r)?"":`<br><span class="pill p-bad" title="Không tìm thấy mã này trong lệnh sản xuất nào của KHSX cho line/ngày này">⚠ Không có lệnh SX</span>`}${rowPulled>0?`<br><span class="pill p-warn" title="Đã kéo ${fmt(rowPulled)} từ lệnh ngày khác vào hôm nay — phần này KHÔNG tính vào KH ngày khi tính năng suất">⚠ Sản xuất ngoài lệnh ngày (${fmt(rowPulled)})</span>`:""}<${r.is_rework?`<br><span class="pill p-none" title="Định mức tính năng suất chỉ áp dụng 70% khi chấm điểm mã này">↻ Hàng trả lại</span>`:""}</td><td class="num">${rowKh!=null?fmt(rowKh):"—"}</td><td class="num">${fmt(r.good_qty)}${c.kh!=null?"<br>"+sxPill("out",c.kh,1,fmt(c.kh,0)+"%"):""}</td>
@@ -3623,8 +3636,19 @@ async function lsxTabHTML(){
   // SỬA: tính SL đã làm theo ĐÚNG NGÀY (report_date = D) + MÃ SẢN PHẨM —
   // không đòi hỏi order_batch_id phải khớp lệnh, và không giới hạn
   // theo line (nhất quán với GĐ59: mã không khóa cứng theo line/lệnh).
-  const prRows=await q(SB.from("production_reports").select("product_code,good_qty").eq("report_date",D));
+  const prRows=await q(SB.from("production_reports").select("product_code,good_qty,order_batch_id").eq("report_date",D));
   const actualMap={};prRows.forEach(r=>{actualMap[r.product_code]=(actualMap[r.product_code]||0)+(+r.good_qty||0)});
+  // GĐ88 (03/12): mã có từ 2 LỆNH RIÊNG trở lên trong NGÀY (vd
+  // LSX12/26-010 và LSX12/26-012 cùng làm 1 mã) — actualMap gộp theo mã
+  // khiến 2 lệnh khác nhau cùng hiện 1 SL "đã làm" (tổng gộp cả 2). Tách
+  // riêng theo order_batch_id khi mã đó có >1 lệnh trong ngày VÀ mọi
+  // dòng báo cáo của mã đó đều đã gắn order_batch_id rõ ràng (không suy
+  // đoán khi có dòng cũ chưa gắn lệnh — giữ nguyên actualMap gộp cho
+  // trường hợp đó, đúng tinh thần sửa lỗi ở GĐ41/63 bên trên).
+  const codeBatchCount={};batches.forEach(b=>(b.production_orders||[]).forEach(o=>{codeBatchCount[o.item_code]=(codeBatchCount[o.item_code]||0)+1}));
+  const codeAllTagged={};prRows.forEach(r=>{if(codeBatchCount[r.product_code]>1&&codeAllTagged[r.product_code]!==false)codeAllTagged[r.product_code]=r.order_batch_id!=null});
+  const actualByBatch={};prRows.forEach(r=>{if(r.order_batch_id!=null)actualByBatch[r.order_batch_id]=(actualByBatch[r.order_batch_id]||0)+(+r.good_qty||0)});
+  const actFor=(code,batchId)=>codeBatchCount[code]>1&&codeAllTagged[code]?(actualByBatch[batchId]||0):(actualMap[code]||0);
   // GĐ65 (26/11): tìm theo đầu lệnh (mã lệnh) — lọc danh sách lệnh của
   // ngày đang xem theo chuỗi gõ vào (không phân biệt hoa/thường, so khớp
   // 1 phần — gõ "155" tìm ra "LSX11/26-155").
@@ -3649,7 +3673,7 @@ Dây chuyền SXHN 01	LSX11/26-018(2026-11-03)	TLC-BML-40W-01	Đèn led búp Max
     // GĐ63 (26/11): tổng SL đã làm thực tế của CẢ lệnh (cộng actualMap theo
     // từng mã trong lệnh) — để thấy ngay tiến độ lệnh mà không phải mở
     // từng dòng mã; lệnh coi là Hoàn thành khi SL đã làm >= tổng KH.
-    const actTotal=(b.production_orders||[]).reduce((a,r)=>a+(actualMap[r.item_code]||0),0);
+    const actTotal=(b.production_orders||[]).reduce((a,r)=>a+actFor(r.item_code,b.id),0);
     const batchDone=+b.qty_total>0&&actTotal>=+b.qty_total;
     return`<div class="card" style="margin-bottom:8px">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><b class="mono">${esc(b.code)}</b>
@@ -3664,7 +3688,7 @@ Dây chuyền SXHN 01	LSX11/26-018(2026-11-03)	TLC-BML-40W-01	Đèn led búp Max
     ${b.note?`<div class="small" style="margin-top:6px;padding:5px 8px;border-radius:6px;background:var(--warn-bg,rgba(234,179,8,.12));color:var(--warn-fg,#92620a)">⚠ ${esc(b.note)}</div>`:""}
     <div class="tbl" style="margin-top:6px"><table><tr><th>Mã sản phẩm</th><th>Tên</th><th class="num">SL kế hoạch</th><th class="num">SL đã làm</th>${canKind?"<th></th>":""}</tr>
     ${(b.production_orders||[]).filter(r=>+r.qty_planned>0).slice().sort((x,y)=>x.item_code<y.item_code?-1:x.item_code>y.item_code?1:0).map(r=>{
-      const act=actualMap[r.item_code]||0,remain=Math.max(0,+r.qty_planned-act);
+      const act=actFor(r.item_code,b.id),remain=Math.max(0,+r.qty_planned-act);
       const pauseBadge=r.pause_reason?`<div style="margin-top:4px"><span class="pill p-warn" ${r.pause_note?`title="${esc(r.pause_note)}"`:""}>⏸ ${r.pause_reason==="defect"?"Tạm dừng – chờ xử lý lỗi":"Tạm dừng – đổi lệnh gấp"}</span>${r.orig_qty_planned!=null&&+r.orig_qty_planned!==+r.qty_planned?` <span class="small">(KH gốc ${fmt(r.orig_qty_planned)})</span>`:""}</div>`:"";
       // GĐ76 (27/11): mã nào có SL được KÉO vào (pulled_qty>0, từ
       // lsx_move_qty/lsx_pull_tomorrow) thì gắn ghi chú "Sản xuất ngoài

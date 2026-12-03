@@ -1,0 +1,33 @@
+-- =====================================================================
+-- GĐ88 (03/12): "Sao lệnh này lại bị cộng dồn kết quả. Lệnh đã lên
+-- khác nhau thì đi theo kết quả của mỗi mã" — 2 lệnh RIÊNG cùng làm 1
+-- mã trên cùng 1 line/ngày (vd LSX12/26-010 KH 765 và LSX12/26-012 KH
+-- 1.650, cùng mã TLC-BML-50W-01) bị hiện CÙNG 1 SL KH gộp (2.415) và
+-- CÙNG 1 SL đã làm gộp (2.295) ở cả 2 lệnh, dù mỗi lệnh có thời gian
+-- và SL thực tế khác nhau rõ ràng (765 và 1.530, đã đúng ở Form A).
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa JS trong index.html. File
+-- .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog.
+--
+-- NGUYÊN NHÂN: lineKhMap (Form A) và actualMap (Kế hoạch/lsxTabHTML)
+-- đều GỘP theo MÃ SẢN PHẨM, không phân biệt lệnh — vốn làm vậy có chủ
+-- đích từ GĐ41/63/68 (order_batch_id từng không đáng tin cậy vì nhiều
+-- dòng báo cáo nhập TRƯỚC khi có lệnh, hoặc bị "Kéo lệnh tồn…" đổi SL
+-- giữa lệnh mà không cập nhật lại order_batch_id). Nhưng khi 1 mã có
+-- THỰC SỰ từ 2 lệnh trở lên và MỌI dòng báo cáo của mã đó đều đã gắn
+-- đúng order_batch_id (như trường hợp GĐNM gặp), gộp theo mã là SAI —
+-- phải tách riêng theo từng lệnh.
+--
+-- SỬA: thêm điều kiện tách theo order_batch_id CHỈ KHI (a) mã đó có
+-- >1 lệnh trong ngày (cùng line, với Form A; bất kỳ line nào, với Kế
+-- hoạch) VÀ (b) TẤT CẢ dòng báo cáo của mã đó đều đã có order_batch_id
+-- (không có dòng nào null) — nếu không thỏa cả 2 điều kiện, vẫn giữ
+-- nguyên cách gộp cũ (an toàn cho dữ liệu cũ/chưa gắn lệnh).
+-- 1. viewSx(): thêm lineCodeBatchCount/lineCodeAllTagged/batchItemQty
+--    + hàm khByBatch() — cột "SL KH" của từng dòng báo cáo nay tách
+--    đúng theo order_batch_id khi đủ điều kiện trên.
+-- 2. lsxTabHTML(): thêm codeBatchCount/codeAllTagged/actualByBatch +
+--    hàm actFor() — "SL đã làm" ở cả khung tổng lệnh (đã làm X (Y%))
+--    và từng dòng mã trong bảng chi tiết lệnh nay tách đúng theo
+--    order_batch_id khi đủ điều kiện trên.
+-- =====================================================================
