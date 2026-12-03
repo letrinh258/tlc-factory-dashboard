@@ -1,0 +1,14 @@
+-- =====================================================================
+-- GĐ86 (03/12): "Vì sao số đạt và kế hoạch khác nhau, nhưng tỷ lệ lại
+-- là 100%" — dòng tổng "Toàn nhà máy" ở Form A (Sản xuất – Báo cáo
+-- theo line). Không phải lỗi tính toán — chỉ do làm tròn 1 chữ số
+-- thập phân (vd 37.601/37.611 = 99,97% bị làm tròn thành 100,0%).
+-- GĐNM yêu cầu tăng số lẻ để thấy rõ chênh lệch nhỏ.
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa index.html.
+--
+-- SỬA: cột "% KH" ở dòng tổng "Toàn nhà máy" — làm tròn 1 → 2 chữ số
+-- thập phân (vd hiển thị "99,97%" thay vì "100,0%"). Các dòng % KH
+-- theo từng line (không phải dòng tổng) và cột Năng suất/ĐM vẫn giữ
+-- nguyên 1/0 chữ số thập phân như cũ.
+-- =====================================================================

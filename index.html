@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-03T02:50:00Z">
+<meta name="app-build" content="2026-12-03T06:40:00Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -2032,7 +2032,7 @@ async function viewSx(){
     <td class="num">${NS(s)==null?"—":sxPill("prod",NS(s),1,fmt(NS(s),0)+"%")}${s.missing_norm?` <span class="pill p-warn" title="Mã chưa có định mức, tạm dùng ${sxStd()} sp/người/giờ">${s.missing_norm} mã thiếu ĐM</span>`:""}</td>
     <td class="num">${s.downtime_min?fmt(s.downtime_min)+"'":"—"}</td><td>${stCell(s)}</td></tr>`).join("")}
   ${visibleSt.length>1?`<tr style="font-weight:600"><td colspan="2">Toàn nhà máy · ${visibleSt.filter(s=>s.n_rows).length}/${visibleSt.length} line đã nhập</td><td class="num">${fmt(tot.plan_qty)}</td><td class="num">${fmt(tot.good_qty)}</td>
-    <td class="num">${tot.plan_qty?fmt(tot.good_qty/tot.plan_qty*100,1)+"%":"—"}</td><td class="num">${fmt(tot.ng_op)}</td><td class="num">${fmt(tot.ng_sup)}</td><td class="num">${tot.man_hours?fmt(tot.std_hours/tot.man_hours*100,0)+"%":"—"}</td><td class="num">${fmt(tot.downtime_min)}'</td><td></td></tr>`:""}
+    <td class="num">${tot.plan_qty?fmt(tot.good_qty/tot.plan_qty*100,2)+"%":"—"}</td><td class="num">${fmt(tot.ng_op)}</td><td class="num">${fmt(tot.ng_sup)}</td><td class="num">${tot.man_hours?fmt(tot.std_hours/tot.man_hours*100,0)+"%":"—"}</td><td class="num">${fmt(tot.downtime_min)}'</td><td></td></tr>`:""}
   </table></div>
   <p class="small">Năng suất / ĐM = giờ công chuẩn (SL đạt ÷ định mức sp/người/giờ của từng mã) ÷ giờ công thực tế (số người × (giờ HC + tăng ca)). Mã chưa có định mức trong Bravo tạm dùng ${sxStd()} sp/người/giờ và được đánh dấu.</p>
 
