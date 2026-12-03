@@ -1,0 +1,23 @@
+-- =====================================================================
+-- GĐ87 (03/12): "Phần chọn lệnh này, cho tôi được nhập tay số lệnh thì
+-- sẽ ra gợi ý lệnh nào để chọn" — ô "Chọn lệnh sản xuất" khi "+ Thêm mã
+-- sản phẩm" ở Form A (nhiều lệnh trong ngày, mọi line), trước đây là
+-- dropdown <select> dài phải cuộn tìm.
+--
+-- Đây KHÔNG phải thay đổi database — chỉ sửa JS/HTML trong index.html.
+-- File .sql này chỉ để ghi lại thay đổi theo đúng quy trình changelog.
+--
+-- SỬA:
+-- 1. viewSx(): cache lsxBatches vào SXF._lsxBatchesCache để bindSx()
+--    tra được mã lệnh gõ tay → id (bindSx là hàm riêng, không có
+--    closure tới lsxBatches của viewSx()).
+-- 2. Ô "Chọn lệnh sản xuất" đổi từ <select> sang <input list="...">
+--    (datalist) — gõ 1 phần số lệnh (vd "249") là trình duyệt tự gợi ý
+--    các lệnh có mã chứa "249" để chọn, giống hệt kiểu gõ mã sản phẩm
+--    đang dùng ở ô "Mã sản phẩm" (input+datalist, value=mã, gợi ý hiện
+--    thêm tên/line/tổng KH).
+-- 3. bindSx(): khớp giá trị gõ vào với đúng 1 lệnh trong cache (theo
+--    mã lệnh), khớp đúng mới chuyển sang bước chọn mã trong lệnh đó;
+--    gõ sai/chưa khớp thì hiện "Không khớp lệnh nào…", không chuyển
+--    bước (tránh lưu nhầm sang lệnh khác).
+-- =====================================================================
