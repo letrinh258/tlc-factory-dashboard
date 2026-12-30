@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-03T09:41:52Z">
+<meta name="app-build" content="2026-12-30T04:30:00Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -864,6 +864,7 @@ function sbAvailable(){return !!(window.supabase&&window.supabase.createClient&&
 // lock: bỏ khóa liên-tab của trình duyệt (navigator.locks) – nguyên nhân treo "Đang đăng nhập…" ở một số máy/khi mở file trực tiếp
 const noLock=async(name,timeout,fn)=>await fn();
 if(sbAvailable())SB=window.supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,storage:safeStorage,storageKey:"tlc-auth",lock:noLock}});
+window.TLC_SB=SB; // GĐ91: trang bao-hanh.html (mở trong module Bảo hành) dùng chung phiên đăng nhập này
 // Mỗi bước gọi máy chủ có giới hạn thời gian để không bao giờ treo im lặng
 function withTimeout(p,ms,step){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT:"+step)),ms))])}
 function setStep(t){const m=$("#lMsg");if(m&&!$("#loginView").hidden){m.className="msg";m.textContent=t}}
@@ -2698,7 +2699,7 @@ function bindMt(){bindFormHead("bt");bindDelete("bt","delete_mt");const f=$("#fF
 /* ---------- FORM D – KHO ---------- */
 const WHK={receipt_sx:"Nhập kho từ SX",shortage:"Thiếu vật tư",ng_return:"NG trả về / chờ trả NCC"};
 const INV={open:false};
-const BHF={month:null,open:false};
+const BHF={month:null,open:false,tab:null};
 async function invSnapHTML(D,W){
   const items=await q(SB.from("inventory_snapshots").select("item_code,opening_qty,in_qty,out_qty,closing_qty").eq("snapshot_date",D).eq("warehouse",W));
   const sum=k=>items.reduce((a,r)=>a+Number(r[k]||0),0);
@@ -2800,8 +2801,25 @@ function parseBhPaste(text){
   if(!claims.length)return{error:"Không đọc được dòng nào có dữ liệu."};
   return{claims};
 }
+/* GĐ91: bấm Bảo hành ra màn chọn nhánh. Bảo hành tại nhà nằm ở trang riêng
+   bao-hanh.html (dữ liệu bảng bhtn_docs, file supabase/91_bao_hanh_tai_nha.sql). */
+const BH_TN=[["ca","Ca bảo hành","Theo dõi tiến độ, giao thợ, đóng hồ sơ"],["moi","Nhập ca mới","Dán tin nhắn Zalo, web tự tách thông tin"],["tho","Màn hình thợ","Thợ báo kết quả, chi phí, ảnh sau khi sửa"],["vt","Vật tư","Tồn của từng thợ, thu hồi linh kiện cũ"],["tt","Thanh toán","Phiếu CTV, phiếu KTV, phụ cấp tính lương"],["bc","Báo cáo","Theo tháng, quý, năm, sản phẩm, lỗi, tỉnh"],["tram","Danh sách thợ","KTV, CTV, thợ ngoài, TTBHUQ và cách tính tiền"],["dm","Danh mục","Vật tư, nhập danh sách từ Excel"]];
+const BH_KTV=["ca","moi","tho","tt"];
+const BH_CSS=`<style>.bhg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:0 0 18px}.bhg button{display:grid;gap:4px;align-content:start;text-align:left;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-height:92px;cursor:pointer}.bhg button:hover{border-color:var(--accent)}.bhg button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.bhg b{font-size:16px}.bhg span{font-size:13px;color:var(--muted)}.bhg em{font-style:normal;font-size:13px;font-weight:600;color:var(--accent)}.bhg em.x{color:var(--bad)}.bhfr{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:480px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}</style>`;
+async function viewBHHub(){
+  let t=null,loi="";try{t=await rpc("bhtn_tom_tat")}catch(e){loi=/Could not find the function|PGRST202|does not exist/i.test(String(e&&e.message||e))?"Chờ GĐNM chạy file 91_bao_hanh_tai_nha.sql trên Supabase":sbErr(e)}
+  const n={};if(t){const p=[];if(t.moi)p.push(t.moi+" ca mới");if(t.cho_giao)p.push(t.cho_giao+" chờ giao thợ");if(t.dang)p.push(t.dang+" đang xử lý");n.ca=t.qua_han?[t.qua_han+" ca quá hạn 3 ngày",1]:p.length?[p.join(", ")]:null;n.tho=t.dang?[t.dang+" ca đang giao"]:null;n.vt=+t.no_tra?[fmt(t.no_tra)+" linh kiện đến hạn trả",1]:null;n.tt=t.cho_ho_so?[t.cho_ho_so+" ca chờ hồ sơ"]:null}
+  const ds=t&&t.quyen===1?BH_TN.filter(x=>BH_KTV.includes(x[0])):BH_TN;
+  return `${BH_CSS}<h2 class="sec" style="margin-top:0">Bảo hành tại nhà</h2>${loi?`<p class="small">${esc(loi)}</p>`:""}
+  ${t||loi?`<div class="bhg">${ds.map(([k,a,b])=>`<button type="button" data-bh="${k}"><b>${a}</b><span>${b}</span>${n[k]?`<em class="${n[k][1]?"x":""}">${esc(n[k][0])}</em>`:""}</button>`).join("")}</div>`:`<p class="small">Tài khoản của bạn chưa có quyền xem phần này.</p>`}
+  <h2 class="sec">Bảo hành tại nhà máy</h2>
+  <div class="bhg"><button type="button" data-bh="nm"><b>Bảng kê sửa chữa theo tháng</b><span>Ca đang xử lý tại nhà máy (cam kết 72 giờ), dán bảng kê từ Bravo, nguyên nhân lỗi</span></button></div>`;
+}
+const bhBack=t=>`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><button class="btn ghost" type="button" data-bh="">‹ Các mục bảo hành</button>${t||""}</div>`;
 async function viewBH(){
   if(RUN!=="LIVE")return liveOnly("Bảo hành");
+  if(!BHF.tab)return viewBHHub();
+  if(BHF.tab!=="nm")return BH_CSS+bhBack(`<a class="small" href="bao-hanh.html#${BHF.tab}" target="_blank" rel="noopener">Mở toàn màn hình</a>`)+`<iframe class="bhfr" title="Bảo hành tại nhà" src="bao-hanh.html?v=${encodeURIComponent(APP_BUILD)}#${BHF.tab}"></iframe>`;
   const M=BHF.month=BHF.month||monthISO(ME.today);
   const rows=await q(SB.from("warranty_batches").select("*").eq("report_month",M).eq("channel","ALL"));
   const b=rows[0];
@@ -2809,7 +2827,7 @@ async function viewBH(){
   const itemTop=b?Object.entries(b.item_totals||{}).sort((x,y)=>y[1]-x[1]).slice(0,12):[];
   const openClaims=await q(SB.from("warranty_claims").select("*").eq("status","open").order("received_at"));
   const nowMs=Date.now();
-  return `<h2 class="sec" style="margin-top:0">Bảo hành</h2>
+  return `${bhBack()}<h2 class="sec" style="margin-top:0">Bảo hành tại nhà máy</h2>
   <div class="card" style="margin-bottom:10px"><h3>Case đang xử lý tại nhà máy <small>cam kết xử lý trong 72 giờ kể từ lúc nhận — dùng để tính chỉ số KPI "Ca BH quá cam kết"</small></h3>
   ${openClaims.length?`<div class="tbl"><table><tr><th>Khách hàng</th><th>Mặt hàng</th><th class="num">SL</th><th>Nhận lúc</th><th>Đã quá</th><th></th></tr>
    ${openClaims.map(c=>{const hrs=c.received_at?(nowMs-new Date(c.received_at).getTime())/3600000:null;const over=hrs!=null&&hrs>72;
@@ -2837,6 +2855,8 @@ async function viewBH(){
   ${itemTop.length?`<div class="card" style="margin-top:10px"><h3>Mặt hàng bị bảo hành nhiều nhất — ${monthLabel(M)}</h3><div class="tbl"><table><tr><th>Mặt hàng</th><th class="num">Số lượng</th></tr>${itemTop.map(([n,v])=>`<tr><td>${esc(n)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</table></div></div>`:""}`;
 }
 function bindBH(){
+  document.querySelectorAll("#main [data-bh]").forEach(b=>b.onclick=()=>{BHF.tab=b.dataset.bh||null;render();window.scrollTo(0,0)});
+  if(BHF.tab!=="nm")return;
   document.querySelectorAll("[data-whdone]").forEach(b=>b.onclick=async()=>{
     b.disabled=true;
     try{await rpc("warranty_claim_set_status",{p_claim_id:+b.dataset.whdone,p_status:"done"});toast("Đã đánh dấu xong");render()}
@@ -4943,7 +4963,7 @@ function renderSide(){
   const grp=k=>["dash","kpibc","sum","mydept","task","mine","daily"].includes(k)?"Điều hành":["acc","cfg","kpi","lich","vd","5s"].includes(k)?(["acc","cfg"].includes(k)?"Quản trị":"Theo dõi"):"Bộ phận";
   let last="";$("#side").innerHTML=list.map(([k,n,g])=>{const gname=grp(k);const h=gname!==last?`<div class="grp">${gname}</div>`:"";last=gname;
     return h+`<button type="button" data-mod="${k}" aria-current="${ST.screen===k}"><span>${n}</span>${!BUILT.includes(k)?`<span class="ph">GĐ${g}</span>`:""}</button>`}).join("");
-  $("#side").querySelectorAll("button").forEach(b=>b.onclick=()=>{ST.screen=b.dataset.mod;ACC_SECRET=null;accConfirm=null;render();window.scrollTo(0,0)});
+  $("#side").querySelectorAll("button").forEach(b=>b.onclick=()=>{ST.screen=b.dataset.mod;BHF.tab=null;ACC_SECRET=null;accConfirm=null;render();window.scrollTo(0,0)});
 }
 function updateBell(){
   if(RUN==="LIVE"){loadAlertsLive();return}
@@ -5023,7 +5043,7 @@ function startApp(){
   $("#user").innerHTML=`${esc(ME.full_name)}<small>${esc(ME.username)} · ${esc(ME.position_name)}</small>`;
   const c=$("#conn");c.classList.toggle("live",RUN==="LIVE");
   c.textContent=RUN==="LIVE"?"Đã kết nối máy chủ · số liệu thật":"DEMO · dùng thử, không lưu máy chủ";
-  ST.screen=homeMod();cfgTab="tbp";RP.code=null;RP.date=null;RP.editIssue=RP.editPlan=RP.editSr=null;SM.date=null;SXF.date=null;SXF.line=null;SXF.edit=null;SXF.assignOpen=false;SXF.unlockOpen=false;SXF.reworkBatch=null;SX_CACHE=null;Object.keys(FM).forEach(k=>delete FM[k]);NM.q="";NM.f="all";NM.page=0;NM.dirty={};NM.bulkOpen=false;FS.date=null;FS.per="week";FS.tab="stat";FS.fstat="open";FS.fs="";FS.newOpen=false;FS.newS="";FS_CRIT=null;VD.tab="issue";VD.fSev="";VD.fSt="open";VD.fDept="";VD.q="";VD.projOpen=false;VD.editProj=null;KP.tab="dash";KP.defOpen=false;KP.editDef=null;KP.tgtOpenFor=null;KP.resKpi="";KP.resPs=null;KP.resPe=null;KT.tab="list";KT.fStatus="pending";KT.newOpen=false;KT.ctype="norm";KT.histCode="";LH.tab="session";LH.typeOpen=false;LH.editType=null;LH.sessOpen=false;LH.openId=null;LH.decOpen=null;LD.period="day";LD.date=null;LD.scope="all";LD.demo=false;LD.customFrom=null;LD.customTo=null;DH.mode="week";DH.date=null;DH.tgOpen=false;DH.wkOpen=false;GV.f="open";GV.pos="";GV.q="";accQ="";accDept="";ACC_SECRET=null;accConfirm=null;PULL.batchId=null;render();pushInit();
+  ST.screen=homeMod();cfgTab="tbp";RP.code=null;RP.date=null;RP.editIssue=RP.editPlan=RP.editSr=null;SM.date=null;SXF.date=null;SXF.line=null;SXF.edit=null;SXF.assignOpen=false;SXF.unlockOpen=false;SXF.reworkBatch=null;SX_CACHE=null;Object.keys(FM).forEach(k=>delete FM[k]);NM.q="";NM.f="all";NM.page=0;NM.dirty={};NM.bulkOpen=false;FS.date=null;FS.per="week";FS.tab="stat";FS.fstat="open";FS.fs="";FS.newOpen=false;FS.newS="";FS_CRIT=null;VD.tab="issue";VD.fSev="";VD.fSt="open";VD.fDept="";VD.q="";VD.projOpen=false;VD.editProj=null;KP.tab="dash";KP.defOpen=false;KP.editDef=null;KP.tgtOpenFor=null;KP.resKpi="";KP.resPs=null;KP.resPe=null;KT.tab="list";KT.fStatus="pending";KT.newOpen=false;KT.ctype="norm";KT.histCode="";LH.tab="session";LH.typeOpen=false;LH.editType=null;LH.sessOpen=false;LH.openId=null;LH.decOpen=null;LD.period="day";LD.date=null;LD.scope="all";LD.demo=false;LD.customFrom=null;LD.customTo=null;DH.mode="week";DH.date=null;DH.tgOpen=false;DH.wkOpen=false;GV.f="open";GV.pos="";GV.q="";accQ="";accDept="";ACC_SECRET=null;accConfirm=null;PULL.batchId=null;BHF.tab=null;render();pushInit();
 }
 $("#logout").onclick=()=>logout();
 $("#bell").onclick=e=>{e.stopPropagation();const p=$("#notif");p.hidden=!p.hidden;$("#bell").setAttribute("aria-expanded",String(!p.hidden))};

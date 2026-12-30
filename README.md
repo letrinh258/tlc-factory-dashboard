@@ -13,10 +13,13 @@ Hệ thống điều hành nhà máy TLC Lighting: Dashboard GĐNM, giao việc,
 | `supabase/01_tlc_schema.sql` | Bảng, hàm phân quyền, RLS, dữ liệu gốc (chạy trong SQL Editor) |
 | `supabase/02_gd4.sql` | GĐ4: báo cáo ngày 5 mục, giao việc, ảnh minh chứng, khóa 23:59 (chạy sau file 01) |
 | `supabase/09_vi_tri.sql` | GĐ6b: cập nhật vị trí theo danh sách nhân sự thực tế (Phó GĐNM, Phó phòng kế hoạch, Tổ trưởng Dãy A/B) — chạy 1 lần |
+| `bao-hanh.html` | GĐ91: Bảo hành tại nhà (ca, thợ, vật tư, thanh toán, phiếu in), mở từ module Bảo hành, dùng chung đăng nhập |
+| `supabase/91_bao_hanh_tai_nha.sql` | GĐ91: bảng `bhtn_docs`, `bhtn_log`, hàm `bhtn_*`, kho ảnh `bhtn` (chỉ thêm mới, chạy 1 lần) |
 | `supabase/functions/admin-users/index.ts` | Edge Function tạo / khóa / đặt lại mật khẩu tài khoản (tắt Verify JWT) |
 
 ## Bảo mật
 - Trang web chỉ chứa *publishable key*; dữ liệu được bảo vệ bằng RLS trên máy chủ.
+- Repo này công khai: không đưa danh sách thợ, khách hàng, số điện thoại, số tài khoản vào mã nguồn. Nhập qua trang Danh mục.
 - Không bao giờ đưa secret key / service_role key vào repo này.
 
 ## Tiến độ
