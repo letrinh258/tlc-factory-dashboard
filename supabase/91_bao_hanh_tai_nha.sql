@@ -1,7 +1,7 @@
 -- =====================================================================
 -- GĐ91: Bảo hành tại nhà (trang bao-hanh.html, mở từ module Bảo hành)
 -- Chạy 1 lần trong Supabase SQL Editor. Chạy lại không mất dữ liệu.
--- CHỈ THÊM MỚI: 2 bảng bhtn_*, 3 hàm bhtn_*, kho ảnh "bhtn".
+-- CHỈ THÊM MỚI: 3 bảng bhtn_*, 9 hàm bhtn_*, kho ảnh "bhtn".
 -- Không sửa bảng, hàm hay quyền nào đang có của Dashboard.
 --
 -- Quyền (hàm bhtn_quyen):
@@ -10,7 +10,10 @@
 --   1 = Vị trí KTV-BHN: chỉ sửa ca và phiếu chi, không thấy số tài khoản
 --   0 = Kế toán giá thành (KTGT): chỉ xem
 --  -1 = người khác: không xem được
--- Mọi thao tác ghi đi qua hàm bhtn_luu, không ghi thẳng vào bảng.
+--  Thợ có tài khoản riêng (bảng bhtn_tho, không có hồ sơ nhân viên): không đọc
+--  được bảng nào của Dashboard, chỉ lấy việc, vật tư, tiền của chính mình qua
+--  hàm bhtn_tho_du_lieu và báo kết quả qua bhtn_tho_bao.
+-- Mọi thao tác ghi đi qua hàm bhtn_luu, bhtn_tho_bao, không ghi thẳng vào bảng.
 -- =====================================================================
 
 create table if not exists public.bhtn_docs(
@@ -102,18 +105,137 @@ begin
       'no_tra', (select coalesce(sum(sl), 0) from n where han <= h), 'no_nguoi', (select count(distinct tho) from n where han <= h)));
 end $$;
 
+-- ---------- Tài khoản thợ ----------
+-- GĐNM tạo, khóa, cấp lại mật khẩu qua Edge Function "bhtn-tho".
+create table if not exists public.bhtn_tho(
+  uid uuid primary key references auth.users(id) on delete cascade,
+  tram text not null unique,                 -- id của thợ trong bhtn_docs kind = 'tram'
+  username text not null unique,
+  status text not null default 'active' check (status in ('active','locked')),
+  must_change_pw boolean not null default true,
+  created_at timestamptz not null default now(), created_by uuid
+);
+comment on table public.bhtn_tho is 'Tài khoản đăng nhập của thợ bảo hành tại nhà. Không nằm trong profiles nên không có quyền gì ở Dashboard';
+
+-- Mã thợ của người đang đăng nhập; null nếu không phải thợ, đã khóa hoặc đã bị xóa khỏi danh sách
+create or replace function public.bhtn_tho_ma() returns text
+language sql stable security definer set search_path = public as $$
+  select t.tram from bhtn_tho t join bhtn_docs d on d.kind = 'tram' and d.id = t.tram and not d.deleted
+   where t.uid = auth.uid() and t.status = 'active' and not exists(select 1 from profiles p where p.id = t.uid)
+$$;
+create or replace function public.bhtn_tho_toi() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('username', t.username, 'status', t.status, 'must_change_pw', t.must_change_pw, 'ma', public.bhtn_tho_ma())
+    from bhtn_tho t where t.uid = auth.uid()
+$$;
+create or replace function public.bhtn_tho_doi_mk() returns void
+language sql security definer set search_path = public as $$ update bhtn_tho set must_change_pw = false where uid = auth.uid() $$;
+
+-- Toàn bộ dữ liệu của riêng người thợ đang đăng nhập
+create or replace function public.bhtn_tho_du_lieu() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare m text := public.bhtn_tho_ma(); t jsonb; k jsonb; n text;
+begin
+  if m is null then return null; end if;
+  select data into t from bhtn_docs where kind = 'tram' and id = m; n := t->>'ten';
+  select data into k from bhtn_docs where kind = 'tk' and id = m and not deleted;
+  return jsonb_build_object(
+    'tram', jsonb_build_object('id', m, 'ten', n, 'loai', t->'loai', 'sdt', t->'sdt', 'bd', t->'bd', 'kr', t->'kr', 'cd', k->'cd', 'cds', k->'cds', 'nh', k->'nh', 'stk4', right(k->>'stk', 4)),
+    'nhom', (select jsonb_object_agg(id, data) from bhtn_docs where kind = 'nhom' and id = t->>'loai' and not deleted),
+    'ca', (select coalesce(jsonb_agg(data - 'tin' - 'giaT' order by id desc), '[]') from bhtn_docs where kind = 'ca' and not deleted and data->>'tho' = n and coalesce((data->>'st')::int, 0) >= 2),
+    'cap', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'cap' and not deleted and data->>'tho' = n),
+    'dn', (select coalesce(jsonb_object_agg(id, jsonb_build_object('cd', data->'cd')), '{}') from bhtn_docs where kind = 'dn' and not deleted and left(id, length(n) + 1) = n || '|'),
+    'dm', (select coalesce(jsonb_agg(data order by data->>'ten'), '[]') from bhtn_docs where kind = 'dm' and not deleted));
+end $$;
+
+-- Thợ báo kết quả. Chỉ sửa được ca của mình và chỉ các mục dưới đây; tiền công do máy chủ
+-- tính từ mức đã giao, thợ không sửa được. Số km, số lượng khác thực tế thì ghi vào đề nghị.
+--   xong: kq, dung[{vt,sl}], khacT, khacN, tkh, thuN, thuG, dn{km,sua[],ghi}
+--   hen: hen, ly   ·   anh: them | bo   ·   gui: i (thứ tự linh kiện), bo
+create or replace function public.bhtn_tho_bao(p_ca text, p_viec text, p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m text := public.bhtn_tho_ma(); n text; cur bhtn_docs; d jsonb; x jsonb; v jsonb; dung jsonb := '[]'; s numeric; i int; st int; a text; de jsonb; kt boolean;
+begin
+  if m is null then raise exception 'Tài khoản không dùng được. Liên hệ nhà máy'; end if;
+  if length(p::text) > 20000 then raise exception 'Nội dung quá dài'; end if;
+  select data->>'ten' into n from bhtn_docs where kind = 'tram' and id = m;
+  select * into cur from bhtn_docs where kind = 'ca' and id = p_ca and not deleted for update;
+  if cur.id is null or cur.data->>'tho' is distinct from n then raise exception 'Ca này không còn giao cho bạn'; end if;
+  d := cur.data; st := coalesce((d->>'st')::int, 0); kt := d->>'pt' = 'KTV';
+  if p_viec = 'xong' then
+    if st <> 2 then raise exception 'Ca này đã báo xong hoặc chưa giao'; end if;
+    if length(trim(coalesce(p->>'kq',''))) < 2 then raise exception 'Ghi ngắn gọn đã làm gì'; end if;
+    if jsonb_array_length(coalesce(d->'anh','[]')) < 1 then raise exception 'Phải có ít nhất 1 ảnh sau khi sửa'; end if;
+    for x in select value from jsonb_array_elements(coalesce(p->'dung','[]')) loop
+      select data into v from bhtn_docs where kind = 'dm' and not deleted and data->>'ten' = x->>'vt' limit 1;
+      s := (x->>'sl')::numeric;
+      if v is null then raise exception 'Vật tư % không có trong danh mục', x->>'vt'; end if;
+      if s is null or s <= 0 or s > 1000 or s <> trunc(s) then raise exception 'Số lượng vật tư phải là số nguyên lớn hơn 0'; end if;
+      dung := dung || jsonb_build_array(jsonb_build_object('vt', x->>'vt', 'sl', s, 'nhan', '') || case when v->'thu' = 'false'::jsonb then '{"kth":1}'::jsonb else '{}'::jsonb end);
+    end loop;
+    s := case when kt then 0 else coalesce((p->>'khacT')::numeric, 0) end;
+    if s < 0 or coalesce((p->>'tkh')::numeric, 0) < 0 then raise exception 'Số tiền không được âm'; end if;
+    if s > 0 and coalesce(trim(p->>'khacN'),'') = '' then raise exception 'Ghi rõ nội dung chi phí khác'; end if;
+    if coalesce((p->>'tkh')::numeric, 0) > 0 and coalesce(trim(p->>'thuN'),'') = '' then raise exception 'Ghi rõ thu của khách về khoản gì'; end if;
+    d := d || jsonb_build_object('st', 3, 'kq', trim(p->>'kq'), 'xong', to_char(public.tlc_today(), 'YYYY-MM-DD'), 'dung', dung,
+      'khacT', s, 'khacN', case when s > 0 then trim(p->>'khacN') else '' end,
+      'tkh', coalesce((p->>'tkh')::numeric, 0), 'thuN', coalesce(trim(p->>'thuN'),''), 'thuG', case when p->>'thuG' = 'cty' then 'cty' else 'tho' end,
+      'ct', false, 'cp', coalesce(nullif(d->>'gia','')::numeric, 0) + coalesce(nullif(d->>'pth','')::numeric, 0) + s, 'thoBao', 1);
+    de := p->'dn';
+    if jsonb_typeof(de) = 'object' then d := d || jsonb_build_object('dn', jsonb_build_object('km', de->'km', 'sua', de->'sua', 'ghi', left(de->>'ghi', 500))); end if;
+  elsif p_viec = 'hen' then
+    if st <> 2 then raise exception 'Ca này đã báo xong'; end if;
+    if (p->>'hen')::date < public.tlc_today() then raise exception 'Ngày hẹn phải từ hôm nay trở đi'; end if;
+    d := d || jsonb_build_object('hen', to_char((p->>'hen')::date, 'YYYY-MM-DD'), 'henLy', left(coalesce(trim(p->>'ly'),''), 300));
+  elsif p_viec = 'anh' then
+    if st not in (2, 3) then raise exception 'Ca đã đóng, không đổi ảnh được'; end if;
+    a := p->>'them';
+    if a is not null then
+      if a !~ ('^' || p_ca || '-[a-z0-9]{6,40}$') then raise exception 'Mã ảnh không hợp lệ'; end if;
+      if not exists(select 1 from storage.objects o where o.bucket_id = 'bhtn' and o.name = a || '.jpg') then raise exception 'Ảnh chưa gửi được lên máy chủ'; end if;
+      if not coalesce(d->'anh','[]') ? a then d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') || to_jsonb(a)); end if;
+    else
+      if st = 3 and jsonb_array_length(coalesce(d->'anh','[]')) < 2 then raise exception 'Ca đã báo xong phải giữ ít nhất 1 ảnh'; end if;
+      d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') - (p->>'bo'));
+    end if;
+  elsif p_viec = 'gui' then
+    i := (p->>'i')::int; x := d->'dung'->i;
+    if x is null or st < 3 then raise exception 'Không tìm thấy linh kiện này'; end if;
+    if coalesce(x->>'nhan','') <> '' then raise exception 'Nhà máy đã nhận linh kiện này rồi'; end if;
+    d := jsonb_set(d, array['dung', i::text], case when coalesce((p->>'bo')::boolean, false) then x - 'gui' else x || jsonb_build_object('gui', to_char(public.tlc_today(), 'YYYY-MM-DD')) end);
+  else raise exception 'Thao tác không hợp lệ'; end if;
+  update bhtn_docs set data = d, ver = ver + 1, updated_at = clock_timestamp(), updated_by = null where kind = 'ca' and id = p_ca returning ver into i;
+  insert into bhtn_log(kind,doc_id,ver,old_data,new_data,by) values ('ca', p_ca, i, cur.data, d, auth.uid());
+  return d - 'tin' - 'giaT';
+end $$;
+
+-- Thợ chỉ thêm, xem ảnh của ca mình; chỉ xóa được ảnh mình gửi khi ca chưa đóng
+create or replace function public.bhtn_tho_anh(p_ten text, p_ghi boolean) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists(select 1 from bhtn_docs c join bhtn_docs t on t.kind = 'tram' and t.id = public.bhtn_tho_ma()
+    where c.kind = 'ca' and not c.deleted and c.id = substring(p_ten from '^(BH-[0-9]+)-') and c.data->>'tho' = t.data->>'ten'
+      and case when p_ghi then (c.data->>'st')::int in (2, 3) else (c.data->>'st')::int >= 2 end)
+$$;
+
 -- Quyền đọc: chỉ đọc qua RLS, KTV không thấy số tài khoản và phí cố định
 alter table public.bhtn_docs enable row level security;
 alter table public.bhtn_log enable row level security;
+alter table public.bhtn_tho enable row level security;
+drop policy if exists bhtn_tho_doc on public.bhtn_tho;
+create policy bhtn_tho_doc on public.bhtn_tho for select to authenticated using ((select public.bhtn_quyen()) >= 2);
 drop policy if exists bhtn_doc on public.bhtn_docs;
 create policy bhtn_doc on public.bhtn_docs for select to authenticated
   using ((select public.bhtn_quyen()) >= 0 and (kind <> 'tk' or (select public.bhtn_quyen()) <> 1));
 drop policy if exists bhtn_log_doc on public.bhtn_log;
 create policy bhtn_log_doc on public.bhtn_log for select to authenticated using ((select public.is_admin()));
-revoke all on public.bhtn_docs, public.bhtn_log from anon, authenticated;
-grant select on public.bhtn_docs, public.bhtn_log to authenticated;
-revoke all on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat() from public, anon;
-grant execute on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat() to authenticated;
+revoke all on public.bhtn_docs, public.bhtn_log, public.bhtn_tho from anon, authenticated;
+grant select on public.bhtn_docs, public.bhtn_log, public.bhtn_tho to authenticated;
+grant select on public.bhtn_docs to service_role;
+grant select, insert, update, delete on public.bhtn_tho to service_role;
+revoke all on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
+  public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) from public, anon;
+grant execute on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
+  public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) to authenticated;
 
 -- Kho ảnh riêng tư "bhtn", tối đa 2 MB mỗi ảnh (trang tự nén trước khi gửi)
 do $$ begin
@@ -124,14 +246,14 @@ do $$ begin
     execute 'drop policy if exists bhtn_anh_xem on storage.objects';
     execute 'drop policy if exists bhtn_anh_them on storage.objects';
     execute 'drop policy if exists bhtn_anh_xoa on storage.objects';
-    execute $p$create policy bhtn_anh_xem on storage.objects for select to authenticated using (bucket_id = 'bhtn' and (select public.bhtn_quyen()) >= 0)$p$;
-    execute $p$create policy bhtn_anh_them on storage.objects for insert to authenticated with check (bucket_id = 'bhtn' and (select public.bhtn_quyen()) >= 1)$p$;
-    execute $p$create policy bhtn_anh_xoa on storage.objects for delete to authenticated using (bucket_id = 'bhtn' and ((select public.bhtn_quyen()) = 3 or ((select public.bhtn_quyen()) >= 1 and owner_id = auth.uid()::text)))$p$;
+    execute $p$create policy bhtn_anh_xem on storage.objects for select to authenticated using (bucket_id = 'bhtn' and ((select public.bhtn_quyen()) >= 0 or public.bhtn_tho_anh(name, false)))$p$;
+    execute $p$create policy bhtn_anh_them on storage.objects for insert to authenticated with check (bucket_id = 'bhtn' and ((select public.bhtn_quyen()) >= 1 or public.bhtn_tho_anh(name, true)))$p$;
+    execute $p$create policy bhtn_anh_xoa on storage.objects for delete to authenticated using (bucket_id = 'bhtn' and ((select public.bhtn_quyen()) = 3 or (owner_id = auth.uid()::text and ((select public.bhtn_quyen()) >= 1 or public.bhtn_tho_anh(name, true)))))$p$;
   end if;
 end $$;
 
 notify pgrst, 'reload schema';
 
--- Kiểm tra sau khi chạy (phải ra 2 bảng, 3 hàm):
+-- Kiểm tra sau khi chạy (phải ra 3 bảng, 9 hàm):
 select (select count(*) from pg_tables where schemaname = 'public' and tablename like 'bhtn\_%') as so_bang,
        (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'bhtn\_%') as so_ham;

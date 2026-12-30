@@ -14,7 +14,9 @@ Hệ thống điều hành nhà máy TLC Lighting: Dashboard GĐNM, giao việc,
 | `supabase/02_gd4.sql` | GĐ4: báo cáo ngày 5 mục, giao việc, ảnh minh chứng, khóa 23:59 (chạy sau file 01) |
 | `supabase/09_vi_tri.sql` | GĐ6b: cập nhật vị trí theo danh sách nhân sự thực tế (Phó GĐNM, Phó phòng kế hoạch, Tổ trưởng Dãy A/B) — chạy 1 lần |
 | `bao-hanh.html` | GĐ91: Bảo hành tại nhà (ca, thợ, vật tư, thanh toán, phiếu in), mở từ module Bảo hành, dùng chung đăng nhập |
-| `supabase/91_bao_hanh_tai_nha.sql` | GĐ91: bảng `bhtn_docs`, `bhtn_log`, hàm `bhtn_*`, kho ảnh `bhtn` (chỉ thêm mới, chạy 1 lần) |
+| `tho.html` | GĐ91: link ngắn gửi cho thợ, chuyển sang `bao-hanh.html` để đăng nhập |
+| `supabase/91_bao_hanh_tai_nha.sql` | GĐ91: bảng `bhtn_docs`, `bhtn_log`, `bhtn_tho`, hàm `bhtn_*`, kho ảnh `bhtn` (chỉ thêm mới, chạy lại được) |
+| `supabase/functions/bhtn-tho/index.ts` | GĐ91: Edge Function tạo / khóa / cấp lại mật khẩu tài khoản thợ bảo hành (tắt Verify JWT) |
 | `supabase/functions/admin-users/index.ts` | Edge Function tạo / khóa / đặt lại mật khẩu tài khoản (tắt Verify JWT) |
 
 ## Bảo mật
