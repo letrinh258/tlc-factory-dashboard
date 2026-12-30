@@ -5,8 +5,8 @@
 -- Không sửa bảng, hàm hay quyền nào đang có của Dashboard.
 --
 -- Quyền (hàm bhtn_quyen):
---   3 = Admin (GĐNM): làm tất cả, người duy nhất được xóa
---   2 = Bộ phận Bảo hành tại nhà (BHN), Bảo hành nhà máy (BHM): thêm, sửa
+--   3 = Admin (GĐNM), Trưởng BH tại nhà (BHN), Trưởng BH nhà máy (BHM): làm tất cả, kể cả xóa và tạo tài khoản thợ
+--   2 = Nhân viên khác của BHN, BHM: thêm, sửa
 --   1 = Vị trí KTV-BHN: chỉ sửa ca và phiếu chi, không thấy số tài khoản
 --   0 = Kế toán giá thành (KTGT): chỉ xem
 --  -1 = người khác: không xem được
@@ -42,8 +42,7 @@ create or replace function public.bhtn_quyen() returns int
 language sql stable security definer set search_path = public as $$
   select case
     when auth.uid() is null or not coalesce(public.is_active_user(), false) then -1
-    when public.is_admin() then 3
-    when coalesce(public.is_head_of(public.dept_id_of('BHN')), false) or coalesce(public.is_head_of(public.dept_id_of('BHM')), false) then 2
+    when public.is_admin() or coalesce(public.is_head_of(public.dept_id_of('BHN')), false) or coalesce(public.is_head_of(public.dept_id_of('BHM')), false) then 3
     when coalesce(public.in_dept(public.dept_id_of('BHN')), false) or coalesce(public.in_dept(public.dept_id_of('BHM')), false) then
       case when exists(select 1 from profiles p join positions s on s.id = p.position_id where p.id = auth.uid() and s.code = 'KTV-BHN') then 1 else 2 end
     when coalesce(public.in_dept(public.dept_id_of('KTGT')), false) then 0
@@ -59,14 +58,14 @@ declare q int := public.bhtn_quyen(); truong boolean; d jsonb; k text; i text; v
 begin
   if q < 1 then raise exception 'Tài khoản này chỉ được xem phần Bảo hành tại nhà'; end if;
   if jsonb_typeof(p_docs) is distinct from 'array' or jsonb_array_length(p_docs) > 500 then raise exception 'Dữ liệu gửi lên không hợp lệ'; end if;
-  truong := q = 3 or coalesce(public.is_head_of(public.dept_id_of('BHN')), false) or coalesce(public.is_head_of(public.dept_id_of('BHM')), false);
+  truong := q = 3;
   for d in select value from jsonb_array_elements(p_docs) loop
     k := d->>'kind'; i := d->>'id'; v := coalesce((d->>'ver')::int, 0); xoa := coalesce((d->>'deleted')::boolean, false); dt := coalesce(d->'data', '{}'::jsonb); loi := null; cur := null;
     select * into cur from bhtn_docs where kind = k and id = i for update;
     if q = 1 and k not in ('ca','chi') then loi := 'KTV chỉ sửa được ca và phiếu chi';
     elsif k in ('nhom','ct') and not truong then loi := 'Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được sửa thiết lập';
     elsif length(dt::text) > 200000 then loi := 'Nội dung quá dài';
-    elsif xoa and q < 3 and not (k = 'cap' and coalesce(cur.data->>'ca','') <> '') then loi := 'Chỉ GĐNM được xóa';
+    elsif xoa and q < 3 and not (k = 'cap' and coalesce(cur.data->>'ca','') <> '') then loi := 'Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được xóa';
     end if;
     if loi is null and cur.id is null and v = 0 and not xoa then
       insert into bhtn_docs(kind,id,data,updated_by) values (k,i,dt,auth.uid()) on conflict do nothing returning ver, updated_at into nv, t;
@@ -106,7 +105,7 @@ begin
 end $$;
 
 -- ---------- Tài khoản thợ ----------
--- GĐNM tạo, khóa, cấp lại mật khẩu qua Edge Function "bhtn-tho".
+-- GĐNM, trưởng BHN, trưởng BHM tạo, khóa, cấp lại mật khẩu qua Edge Function "bhtn-tho".
 create table if not exists public.bhtn_tho(
   uid uuid primary key references auth.users(id) on delete cascade,
   tram text not null unique,                 -- id của thợ trong bhtn_docs kind = 'tram'
@@ -227,7 +226,7 @@ drop policy if exists bhtn_doc on public.bhtn_docs;
 create policy bhtn_doc on public.bhtn_docs for select to authenticated
   using ((select public.bhtn_quyen()) >= 0 and (kind <> 'tk' or (select public.bhtn_quyen()) <> 1));
 drop policy if exists bhtn_log_doc on public.bhtn_log;
-create policy bhtn_log_doc on public.bhtn_log for select to authenticated using ((select public.is_admin()));
+create policy bhtn_log_doc on public.bhtn_log for select to authenticated using ((select public.bhtn_quyen()) = 3);
 revoke all on public.bhtn_docs, public.bhtn_log, public.bhtn_tho from anon, authenticated;
 grant select on public.bhtn_docs, public.bhtn_log, public.bhtn_tho to authenticated;
 grant select on public.bhtn_docs to service_role;

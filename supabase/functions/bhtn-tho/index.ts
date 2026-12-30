@@ -1,6 +1,7 @@
 // =====================================================================
 // TLC DASHBOARD · Edge Function "bhtn-tho" (GĐ91)
-// GĐNM tạo, khóa, mở khóa, cấp lại mật khẩu cho tài khoản THỢ bảo hành tại nhà.
+// GĐNM, trưởng BH tại nhà, trưởng BH nhà máy tạo, khóa, mở khóa, cấp lại mật khẩu
+// cho tài khoản THỢ bảo hành tại nhà. Quyền do hàm bhtn_quyen (= 3) quyết định.
 // Tài khoản thợ chỉ nằm ở bảng bhtn_tho, không có hồ sơ trong profiles, nên
 // không có quyền nào ở Dashboard nhà máy.
 // Khóa bí mật chỉ nằm ở máy chủ Supabase.
@@ -42,8 +43,13 @@ Deno.serve(async (req) => {
   if (!token) return json({ error: "Chưa đăng nhập" }, 401);
   const { data: who, error: werr } = await admin.auth.getUser(token);
   if (werr || !who?.user) return json({ error: "Phiên đăng nhập không hợp lệ, hãy đăng nhập lại" }, 401);
-  const { data: me } = await admin.from("profiles").select("id, role, status").eq("id", who.user.id).maybeSingle();
-  if (!me || me.role !== "admin" || me.status !== "active") return json({ error: "Chỉ GĐNM được quản lý tài khoản thợ" }, 403);
+  const { data: me } = await admin.from("profiles").select("id, status").eq("id", who.user.id).maybeSingle();
+  // Hỏi quyền bằng chính phiên của người gọi, không dùng quyền máy chủ
+  const caller = createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), {
+    auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: quyen, error: qerr } = await caller.rpc("bhtn_quyen");
+  if (!me || me.status !== "active" || qerr || quyen !== 3) return json({ error: "Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được quản lý tài khoản thợ" }, 403);
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "Dữ liệu gửi lên không đúng định dạng" }, 400); }

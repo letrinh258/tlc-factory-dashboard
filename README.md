@@ -17,6 +17,7 @@ Hệ thống điều hành nhà máy TLC Lighting: Dashboard GĐNM, giao việc,
 | `tho.html` | GĐ91: link ngắn gửi cho thợ, chuyển sang `bao-hanh.html` để đăng nhập |
 | `supabase/91_bao_hanh_tai_nha.sql` | GĐ91: bảng `bhtn_docs`, `bhtn_log`, `bhtn_tho`, hàm `bhtn_*`, kho ảnh `bhtn` (chỉ thêm mới, chạy lại được) |
 | `supabase/functions/bhtn-tho/index.ts` | GĐ91: Edge Function tạo / khóa / cấp lại mật khẩu tài khoản thợ bảo hành (tắt Verify JWT) |
+| `supabase/93_bh_truong_bo_phan_nhu_admin.sql` | GĐ93: trưởng BHN, BHM có quyền như admin trong module Bảo hành |
 | `supabase/functions/admin-users/index.ts` | Edge Function tạo / khóa / đặt lại mật khẩu tài khoản (tắt Verify JWT) |
 
 ## Bảo mật
