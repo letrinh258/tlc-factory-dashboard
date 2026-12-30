@@ -17,7 +17,7 @@
 -- =====================================================================
 
 create table if not exists public.bhtn_docs(
-  kind text not null check (kind in ('ca','tram','tk','dm','cap','ung','chi','khac','dn','nhom','ct','nhac')),
+  kind text not null check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','dn','nhom','ct','nhac')),
   id text not null check (length(id) between 1 and 200),
   data jsonb not null default '{}'::jsonb,
   ver int not null default 1,
@@ -26,8 +26,11 @@ create table if not exists public.bhtn_docs(
   updated_by uuid references public.profiles(id),
   primary key (kind, id)
 );
+-- Bản đầu chưa có 'sp' (danh mục sản phẩm): cập nhật lại điều kiện khi chạy lại
+alter table public.bhtn_docs drop constraint if exists bhtn_docs_kind_check;
+alter table public.bhtn_docs add constraint bhtn_docs_kind_check check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','dn','nhom','ct','nhac'));
 create index if not exists idx_bhtn_docs_upd on public.bhtn_docs(updated_at, kind, id);
-comment on table public.bhtn_docs is 'Bảo hành tại nhà. kind: ca=ca bảo hành, tram=thợ, tk=tài khoản và phí cố định của thợ, dm=danh mục vật tư, cap=phiếu cấp vật tư, ung=tạm ứng, chi=phiếu chi ngày, khac=khoản khác, dn=thông tin phiếu tháng, nhom=thiết lập nhóm thợ, ct=thông tin in phiếu, nhac=ngày đã nhắc trả linh kiện';
+comment on table public.bhtn_docs is 'Bảo hành tại nhà. kind: ca=ca bảo hành, tram=thợ, tk=tài khoản và phí cố định của thợ, dm=danh mục vật tư và giá, sp=danh mục sản phẩm và số tháng bảo hành, cap=phiếu cấp vật tư, ung=tạm ứng, chi=phiếu chi ngày, khac=khoản khác, dn=thông tin phiếu tháng, nhom=thiết lập nhóm thợ, ct=thông tin in phiếu, nhac=ngày đã nhắc trả linh kiện';
 
 -- Lịch sử sửa các mục liên quan tới tiền
 create table if not exists public.bhtn_log(
@@ -70,7 +73,7 @@ begin
     if loi is null and cur.id is null and v = 0 and not xoa then
       insert into bhtn_docs(kind,id,data,updated_by) values (k,i,dt,auth.uid()) on conflict do nothing returning ver, updated_at into nv, t;
       if nv is not null then
-        if k in ('ca','tk','nhom','ung','chi','dn') then insert into bhtn_log(kind,doc_id,ver,new_data,by) values (k,i,1,dt,auth.uid()); end if;
+        if k in ('ca','tk','nhom','ung','chi','dn','dm','sp') then insert into bhtn_log(kind,doc_id,ver,new_data,by) values (k,i,1,dt,auth.uid()); end if;
         res := res || jsonb_build_object('kind',k,'id',i,'ok',true,'ver',nv,'at',t); nv := null; continue;
       end if;
       select * into cur from bhtn_docs where kind = k and id = i for update;
@@ -78,7 +81,7 @@ begin
     if loi is null and cur.id is not null and cur.ver = v then
       update bhtn_docs set data = case when xoa then data else dt end, deleted = xoa, ver = ver + 1, updated_at = clock_timestamp(), updated_by = auth.uid()
         where kind = k and id = i returning ver, updated_at into nv, t;
-      if k in ('ca','tk','nhom','ung','chi','dn') then insert into bhtn_log(kind,doc_id,ver,old_data,new_data,deleted,by) values (k,i,nv,cur.data,case when xoa then null else dt end,xoa,auth.uid()); end if;
+      if k in ('ca','tk','nhom','ung','chi','dn','dm','sp') then insert into bhtn_log(kind,doc_id,ver,old_data,new_data,deleted,by) values (k,i,nv,cur.data,case when xoa then null else dt end,xoa,auth.uid()); end if;
       res := res || jsonb_build_object('kind',k,'id',i,'ok',true,'ver',nv,'at',t); nv := null; continue;
     end if;
     res := res || jsonb_build_object('kind',k,'id',i,'ok',false,'loi',loi,'sv', case when cur.id is null then null
@@ -144,7 +147,7 @@ begin
     'ca', (select coalesce(jsonb_agg(data - 'tin' - 'giaT' order by id desc), '[]') from bhtn_docs where kind = 'ca' and not deleted and data->>'tho' = n and coalesce((data->>'st')::int, 0) >= 2),
     'cap', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'cap' and not deleted and data->>'tho' = n),
     'dn', (select coalesce(jsonb_object_agg(id, jsonb_build_object('cd', data->'cd')), '{}') from bhtn_docs where kind = 'dn' and not deleted and left(id, length(n) + 1) = n || '|'),
-    'dm', (select coalesce(jsonb_agg(data order by data->>'ten'), '[]') from bhtn_docs where kind = 'dm' and not deleted));
+    'dm', (select coalesce(jsonb_agg(data - 'gia' order by data->>'ten'), '[]') from bhtn_docs where kind = 'dm' and not deleted));
 end $$;
 
 -- Thợ báo kết quả. Chỉ sửa được ca của mình và chỉ các mục dưới đây; tiền công do máy chủ
