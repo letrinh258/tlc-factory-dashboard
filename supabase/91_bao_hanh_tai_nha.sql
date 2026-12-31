@@ -17,7 +17,7 @@
 -- =====================================================================
 
 create table if not exists public.bhtn_docs(
-  kind text not null check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','dn','nhom','ct','nhac')),
+  kind text not null check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac')),
   id text not null check (length(id) between 1 and 200),
   data jsonb not null default '{}'::jsonb,
   ver int not null default 1,
@@ -28,7 +28,7 @@ create table if not exists public.bhtn_docs(
 );
 -- Bản đầu chưa có 'sp' (danh mục sản phẩm): cập nhật lại điều kiện khi chạy lại
 alter table public.bhtn_docs drop constraint if exists bhtn_docs_kind_check;
-alter table public.bhtn_docs add constraint bhtn_docs_kind_check check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','dn','nhom','ct','nhac'));
+alter table public.bhtn_docs add constraint bhtn_docs_kind_check check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac'));
 create index if not exists idx_bhtn_docs_upd on public.bhtn_docs(updated_at, kind, id);
 comment on table public.bhtn_docs is 'Bảo hành tại nhà. kind: ca=ca bảo hành, tram=thợ, tk=tài khoản và phí cố định của thợ, dm=danh mục vật tư và giá, sp=danh mục sản phẩm và số tháng bảo hành, cap=phiếu cấp vật tư, ung=tạm ứng, chi=phiếu chi ngày, khac=khoản khác, dn=thông tin phiếu tháng, nhom=thiết lập nhóm thợ, ct=thông tin in phiếu, nhac=ngày đã nhắc trả linh kiện';
 
@@ -66,14 +66,14 @@ begin
     k := d->>'kind'; i := d->>'id'; v := coalesce((d->>'ver')::int, 0); xoa := coalesce((d->>'deleted')::boolean, false); dt := coalesce(d->'data', '{}'::jsonb); loi := null; cur := null;
     select * into cur from bhtn_docs where kind = k and id = i for update;
     if q = 1 and k not in ('ca','chi') then loi := 'KTV chỉ sửa được ca và phiếu chi';
-    elsif k in ('nhom','ct') and not truong then loi := 'Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được sửa thiết lập';
+    elsif k in ('nhom','ct','thuong','doi') and not truong then loi := 'Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được sửa thiết lập';
     elsif length(dt::text) > 200000 then loi := 'Nội dung quá dài';
     elsif xoa and q < 3 and not (k = 'cap' and coalesce(cur.data->>'ca','') <> '') then loi := 'Chỉ GĐNM hoặc trưởng bộ phận Bảo hành được xóa';
     end if;
     if loi is null and cur.id is null and v = 0 and not xoa then
       insert into bhtn_docs(kind,id,data,updated_by) values (k,i,dt,auth.uid()) on conflict do nothing returning ver, updated_at into nv, t;
       if nv is not null then
-        if k in ('ca','tk','nhom','ung','chi','dn','dm','sp') then insert into bhtn_log(kind,doc_id,ver,new_data,by) values (k,i,1,dt,auth.uid()); end if;
+        if k in ('ca','tk','nhom','ung','chi','dn','dm','sp','thuong','doi','ct') then insert into bhtn_log(kind,doc_id,ver,new_data,by) values (k,i,1,dt,auth.uid()); end if;
         res := res || jsonb_build_object('kind',k,'id',i,'ok',true,'ver',nv,'at',t); nv := null; continue;
       end if;
       select * into cur from bhtn_docs where kind = k and id = i for update;
@@ -81,7 +81,7 @@ begin
     if loi is null and cur.id is not null and cur.ver = v then
       update bhtn_docs set data = case when xoa then data else dt end, deleted = xoa, ver = ver + 1, updated_at = clock_timestamp(), updated_by = auth.uid()
         where kind = k and id = i returning ver, updated_at into nv, t;
-      if k in ('ca','tk','nhom','ung','chi','dn','dm','sp') then insert into bhtn_log(kind,doc_id,ver,old_data,new_data,deleted,by) values (k,i,nv,cur.data,case when xoa then null else dt end,xoa,auth.uid()); end if;
+      if k in ('ca','tk','nhom','ung','chi','dn','dm','sp','thuong','doi','ct') then insert into bhtn_log(kind,doc_id,ver,old_data,new_data,deleted,by) values (k,i,nv,cur.data,case when xoa then null else dt end,xoa,auth.uid()); end if;
       res := res || jsonb_build_object('kind',k,'id',i,'ok',true,'ver',nv,'at',t); nv := null; continue;
     end if;
     res := res || jsonb_build_object('kind',k,'id',i,'ok',false,'loi',loi,'sv', case when cur.id is null then null
@@ -147,6 +147,9 @@ begin
     'ca', (select coalesce(jsonb_agg(data - 'tin' - 'giaT' order by id desc), '[]') from bhtn_docs where kind = 'ca' and not deleted and data->>'tho' = n and coalesce((data->>'st')::int, 0) >= 2),
     'cap', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'cap' and not deleted and data->>'tho' = n),
     'dn', (select coalesce(jsonb_object_agg(id, jsonb_build_object('cd', data->'cd')), '{}') from bhtn_docs where kind = 'dn' and not deleted and left(id, length(n) + 1) = n || '|'),
+    'thuong', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'thuong' and not deleted and data->>'tho' = n),
+    'doi', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'doi' and not deleted and data->>'tho' = n),
+    'tg', (select data->'tg' from bhtn_docs where kind = 'ct' and not deleted limit 1),
     'dm', (select coalesce(jsonb_agg(data - 'gia' order by data->>'ten'), '[]') from bhtn_docs where kind = 'dm' and not deleted));
 end $$;
 
@@ -179,7 +182,7 @@ begin
     if s < 0 or coalesce((p->>'tkh')::numeric, 0) < 0 then raise exception 'Số tiền không được âm'; end if;
     if s > 0 and coalesce(trim(p->>'khacN'),'') = '' then raise exception 'Ghi rõ nội dung chi phí khác'; end if;
     if coalesce((p->>'tkh')::numeric, 0) > 0 and coalesce(trim(p->>'thuN'),'') = '' then raise exception 'Ghi rõ thu của khách về khoản gì'; end if;
-    d := d || jsonb_build_object('st', 3, 'kq', trim(p->>'kq'), 'xong', to_char(public.tlc_today(), 'YYYY-MM-DD'), 'dung', dung,
+    d := d || jsonb_build_object('st', 3, 'kq', trim(p->>'kq'), 'xong', to_char(public.tlc_today(), 'YYYY-MM-DD'), 'tgX', to_jsonb(clock_timestamp()), 'dung', dung,
       'khacT', s, 'khacN', case when s > 0 then trim(p->>'khacN') else '' end,
       'tkh', coalesce((p->>'tkh')::numeric, 0), 'thuN', coalesce(trim(p->>'thuN'),''), 'thuG', case when p->>'thuG' = 'cty' then 'cty' else 'tho' end,
       'ct', false, 'cp', coalesce(nullif(d->>'gia','')::numeric, 0) + coalesce(nullif(d->>'pth','')::numeric, 0) + s, 'thoBao', 1);
