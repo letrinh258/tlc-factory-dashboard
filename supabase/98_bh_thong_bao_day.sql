@@ -45,16 +45,20 @@ language sql stable security definer set search_path = public as $$
     select tr.uid, 'bhtn|xong|'||c.id||'|'||tr.uid||'|'||(c.data->>'tgX'), 'Thợ đã báo xong'::text,
       c.id||', '||coalesce(c.data->>'tinh','')||': '||c.tho||' báo xong. '||left(coalesce(c.data->>'kq',''), 120), './bao-hanh.html#ca'::text
     from tr, c, g where g.h between 6 and 20 and c.st = 3 and coalesce(c.data->>'thoBao','') = '1' and coalesce(c.data->>'tgX','') ~ '^\d{4}-\d\d-\d\dT' and (c.data->>'tgX')::timestamptz > now() - interval '24 hours'),
+  tbao as (
+    select tr.uid, 'bhtn|bao|'||b.id||'|'||tr.uid k, 'Thợ báo ca bảo hành mới'::text ti,
+      coalesce(b.data->>'tho','')||' báo: '||coalesce(b.data->>'dc','')||'. '||left(coalesce(b.data->>'loi',''), 120) b, './bao-hanh.html#ca'::text u
+    from tr, bhtn_docs b, g where b.kind = 'bao' and not b.deleted and b.data->>'tt' = 'cho' and g.h between 6 and 20),
   tong as (
     select tr.uid, 'bhtn|truong|'||tr.uid||'|'||g.d k, 'Bảo hành tại nhà: việc chưa hoàn thành'::text ti,
-      concat_ws(', ', case when n.moi > 0 then n.moi||' ca mới chưa sắp xếp' end, case when n.cho > 0 then n.cho||' ca chờ giao thợ' end,
+      concat_ws(', ', case when n.bao > 0 then n.bao||' ca thợ báo chờ tiếp nhận' end, case when n.moi > 0 then n.moi||' ca mới chưa sắp xếp' end, case when n.cho > 0 then n.cho||' ca chờ giao thợ' end,
         case when n.qh > 0 then n.qh||' ca quá hẹn thợ chưa báo' end, case when n.hs > 0 then n.hs||' ca chờ hồ sơ' end, case when n.tbb > 0 then n.tbb||' ca thiếu biên bản' end,
         case when n.sl > 0 then n.sl||' linh kiện cũ chưa trả về nhà máy' end, case when n.thu > 0 then n.thu||' khoản thu của khách chưa xác nhận' end) b, './'::text u
     from g, tr cross join lateral (select count(*) filter (where c.st = 0) moi, count(*) filter (where c.st = 1) cho, count(*) filter (where c.st = 2 and c.hen <> '' and c.hen < g2.d::text) qh,
-        count(*) filter (where c.st = 3) hs, count(*) filter (where c.st > 2 and coalesce(nullif(c.data->>'tkh','')::numeric, 0) > 0 and coalesce(c.data->>'thuXN','') = '') thu, count(*) filter (where c.st = 3 and not c.bb) tbb, (select coalesce(sum(lk.sl), 0) from lk) sl from c, g g2) n
+        count(*) filter (where c.st = 3) hs, count(*) filter (where c.st > 2 and coalesce(nullif(c.data->>'tkh','')::numeric, 0) > 0 and coalesce(c.data->>'thuXN','') = '') thu, count(*) filter (where c.st = 3 and not c.bb) tbb, (select coalesce(sum(lk.sl), 0) from lk) sl, (select count(*) from bhtn_docs b where b.kind = 'bao' and not b.deleted and b.data->>'tt' = 'cho') bao from c, g g2) n
     where g.h between 7 and 19)
   select a.k, a.ti, a.b, a.u, s.id, s.endpoint, s.p256dh, s.auth_key
-  from (select * from moi union all select * from nhac union all select * from ev union all select * from tong) a
+  from (select * from moi union all select * from nhac union all select * from ev union all select * from tbao union all select * from tong) a
   join push_subscriptions s on s.profile_id = a.uid and s.active
   where a.b <> '' and not exists(select 1 from push_alert_log l where l.alert_key = a.k)
 $$;

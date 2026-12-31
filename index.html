@@ -5,7 +5,7 @@
      ISO) — dùng để tự phát hiện trình duyệt đang chạy bản cache cũ và
      nhắc tải lại, tránh lỗi kiểu "KB/KPW is not defined" sau khi đổi tên
      biến ở các giai đoạn trước (GĐ34). -->
-<meta name="app-build" content="2026-12-31T13:00:00Z">
+<meta name="app-build" content="2026-12-31T14:00:00Z">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#20409A">
@@ -2809,7 +2809,7 @@ const BH_KTV=["ca","moi","tho","tt"];
 const BH_CSS=`<style>.bhg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:0 0 18px}.bhg button{display:grid;gap:4px;align-content:start;text-align:left;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-height:92px;cursor:pointer}.bhg button:hover{border-color:var(--accent)}.bhg button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.bhg b{font-size:16px}.bhg span{font-size:13px;color:var(--muted)}.bhg em{font-style:normal;font-size:13px;font-weight:600;color:var(--accent)}.bhg em.x{color:var(--bad)}.bhfr{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:480px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}</style>`;
 async function viewBHHub(){
   let t=null,loi="";try{t=await rpc("bhtn_tom_tat")}catch(e){loi=/Could not find the function|PGRST202|does not exist/i.test(String(e&&e.message||e))?"Chờ GĐNM chạy file 91_bao_hanh_tai_nha.sql trên Supabase":sbErr(e)}
-  const n={};if(t){const p=[];if(t.moi)p.push(t.moi+" ca mới");if(t.cho_giao)p.push(t.cho_giao+" chờ giao thợ");if(t.dang)p.push(t.dang+" đang xử lý");n.ca=t.qua_han?[t.qua_han+" ca quá hạn 3 ngày",1]:p.length?[p.join(", ")]:null;n.tho=t.dang?[t.dang+" ca đang giao"]:null;n.vt=+t.no_tra?[fmt(t.no_tra)+" linh kiện cũ chưa thu hồi",1]:null;n.tt=t.cho_ho_so?[t.cho_ho_so+" ca chờ hồ sơ"]:null}
+  const n={};if(t){const p=[];if(t.tho_bao)p.push(t.tho_bao+" ca thợ báo");if(t.moi)p.push(t.moi+" ca mới");if(t.cho_giao)p.push(t.cho_giao+" chờ giao thợ");if(t.dang)p.push(t.dang+" đang xử lý");n.ca=t.qua_han?[t.qua_han+" ca quá hạn 3 ngày",1]:p.length?[p.join(", ")]:null;n.tho=t.dang?[t.dang+" ca đang giao"]:null;n.vt=+t.no_tra?[fmt(t.no_tra)+" linh kiện cũ chưa thu hồi",1]:null;n.tt=t.cho_ho_so?[t.cho_ho_so+" ca chờ hồ sơ"]:null}
   const ds=t&&t.quyen===1?BH_TN.filter(x=>BH_KTV.includes(x[0])):t&&t.quyen===0?BH_TN.filter(x=>["tt","ca","vt","bc","tram"].includes(x[0])):BH_TN;
   return `${BH_CSS}<h2 class="sec" style="margin-top:0">Bảo hành tại nhà</h2>${loi?`<p class="small">${esc(loi)}</p>`:""}
   ${t||loi?`<div class="bhg">${ds.map(([k,a,b])=>`<button type="button" data-bh="${k}"><b>${a}</b><span>${b}</span>${n[k]?`<em class="${n[k][1]?"x":""}">${esc(n[k][0])}</em>`:""}</button>`).join("")}</div>`:`<p class="small">Tài khoản của bạn chưa có quyền xem phần này.</p>`}

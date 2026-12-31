@@ -15,7 +15,7 @@ end $$;
 revoke execute on function public.bhtn_goi_day() from public, anon, authenticated;
 
 create or replace trigger bhtn_giao_tho_moi after insert on public.bhtn_docs
-  for each row when (new.kind = 'ca' and new.data->>'st' in ('0','1','2'))
+  for each row when (new.kind = 'bao' or new.kind = 'ca' and new.data->>'st' in ('0','1','2'))
   execute function public.bhtn_goi_day();
 create or replace trigger bhtn_giao_tho after update on public.bhtn_docs
   for each row when (new.kind = 'ca' and not new.deleted and (new.data->>'st' = '3' and old.data->>'st' = '2' and new.data->>'thoBao' = '1' or new.data->>'st' = '2' and coalesce(new.data->>'tho','') <> ''

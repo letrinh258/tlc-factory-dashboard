@@ -1,7 +1,7 @@
 -- =====================================================================
 -- GĐ91: Bảo hành tại nhà (trang bao-hanh.html, mở từ module Bảo hành)
 -- Chạy 1 lần trong Supabase SQL Editor. Chạy lại không mất dữ liệu.
--- CHỈ THÊM MỚI: 3 bảng bhtn_*, 10 hàm bhtn_*, kho ảnh "bhtn".
+-- CHỈ THÊM MỚI: 3 bảng bhtn_*, 11 hàm bhtn_*, kho ảnh "bhtn".
 -- Không sửa bảng, hàm hay quyền nào đang có của Dashboard.
 --
 -- Quyền (hàm bhtn_quyen):
@@ -17,7 +17,7 @@
 -- =====================================================================
 
 create table if not exists public.bhtn_docs(
-  kind text not null check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac')),
+  kind text not null check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac','bao')),
   id text not null check (length(id) between 1 and 200),
   data jsonb not null default '{}'::jsonb,
   ver int not null default 1,
@@ -28,9 +28,9 @@ create table if not exists public.bhtn_docs(
 );
 -- Bản đầu chưa có 'sp' (danh mục sản phẩm): cập nhật lại điều kiện khi chạy lại
 alter table public.bhtn_docs drop constraint if exists bhtn_docs_kind_check;
-alter table public.bhtn_docs add constraint bhtn_docs_kind_check check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac'));
+alter table public.bhtn_docs add constraint bhtn_docs_kind_check check (kind in ('ca','tram','tk','dm','sp','cap','ung','chi','khac','thuong','doi','dn','nhom','ct','nhac','bao'));
 create index if not exists idx_bhtn_docs_upd on public.bhtn_docs(updated_at, kind, id);
-comment on table public.bhtn_docs is 'Bảo hành tại nhà. kind: ca=ca bảo hành, tram=thợ, tk=tài khoản và phí cố định của thợ, dm=danh mục vật tư và giá, sp=danh mục sản phẩm và số tháng bảo hành, cap=phiếu cấp vật tư, ung=tạm ứng, chi=phiếu chi ngày, khac=khoản khác, dn=thông tin phiếu tháng, nhom=thiết lập nhóm thợ, ct=thông tin in phiếu, nhac=ngày đã nhắc trả linh kiện';
+comment on table public.bhtn_docs is 'Bảo hành tại nhà. kind: ca=ca bảo hành, tram=thợ, tk=tài khoản và phí cố định của thợ, dm=danh mục vật tư và giá, sp=danh mục sản phẩm và số tháng bảo hành, cap=phiếu cấp vật tư, ung=tạm ứng, chi=phiếu chi ngày, khac=khoản khác, dn=thông tin phiếu tháng, nhom=thiết lập nhóm thợ, ct=thông tin in phiếu, nhac=ngày đã nhắc trả linh kiện, bao=ca do thợ báo';
 
 -- Lịch sử sửa các mục liên quan tới tiền
 create table if not exists public.bhtn_log(
@@ -100,7 +100,7 @@ begin
     n as (select c.data->>'tho' tho, (date_trunc('month', (c.data->>'xong')::date) + interval '24 days')::date han, coalesce((x->>'sl')::numeric, 0) sl
           from c, jsonb_array_elements(case when jsonb_typeof(c.data->'dung') = 'array' then c.data->'dung' else '[]'::jsonb end) x
           where c.st > 2 and coalesce(c.data->>'xong','') <> '' and coalesce(x->>'nhan','') = '' and coalesce(x->>'kth','') = '')
-    select json_build_object('quyen', public.bhtn_quyen(),
+    select json_build_object('quyen', public.bhtn_quyen(), 'tho_bao', (select count(*) from bhtn_docs where kind = 'bao' and not deleted and data->>'tt' = 'cho'),
       'moi', (select count(*) from c where st = 0), 'cho_giao', (select count(*) from c where st = 1),
       'dang', (select count(*) from c where st = 2), 'cho_ho_so', (select count(*) from c where st = 3),
       'qua_han', (select count(*) from c where st < 3 and h - (data->>'ngay')::date > 3),
@@ -155,6 +155,7 @@ begin
     'dn', (select coalesce(jsonb_object_agg(id, jsonb_build_object('cd', data->'cd')), '{}') from bhtn_docs where kind = 'dn' and not deleted and left(id, length(n) + 1) = n || '|'),
     'thuong', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'thuong' and not deleted and data->>'tho' = n),
     'doi', (select coalesce(jsonb_agg(data order by id), '[]') from bhtn_docs where kind = 'doi' and not deleted and data->>'tho' = n),
+    'bao', (select coalesce(jsonb_agg(data order by data->>'tg' desc), '[]') from (select data from bhtn_docs where kind = 'bao' and not deleted and data->>'tram' = m order by data->>'tg' desc limit 50) b),
     'tg', (select data->'tg' from bhtn_docs where kind = 'ct' and not deleted limit 1),
     'dm', (select coalesce(jsonb_agg(data - 'gia' order by data->>'ten'), '[]') from bhtn_docs where kind = 'dm' and not deleted));
 end $$;
@@ -250,9 +251,39 @@ revoke all on public.bhtn_docs, public.bhtn_log, public.bhtn_tho from anon, auth
 grant select on public.bhtn_docs, public.bhtn_log, public.bhtn_tho to authenticated;
 grant select on public.bhtn_docs to service_role;
 grant select, insert, update, delete on public.bhtn_tho to service_role;
-revoke all on function public.bhtn_so_bb(jsonb), public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
+-- Thợ báo ca mới: tên khách, số điện thoại, địa chỉ, tình trạng lỗi. huy=true: rút lại khi chưa ai tiếp nhận.
+create or replace function public.bhtn_tho_bao_ca(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m text := public.bhtn_tho_ma(); n text; cur bhtn_docs; d jsonb; i text := p->>'id'; ten text := trim(coalesce(p->>'ten','')); sdt text := trim(coalesce(p->>'sdt',''));
+  dc text := trim(coalesce(p->>'dc','')); loi text := trim(coalesce(p->>'loi','')); so text;
+begin
+  if m is null then raise exception 'Tài khoản không dùng được. Liên hệ nhà máy'; end if;
+  if i is null or i !~ '^b[a-z0-9]{10,30}$' then raise exception 'Mã báo ca không hợp lệ'; end if;
+  select data->>'ten' into n from bhtn_docs where kind = 'tram' and id = m;
+  select * into cur from bhtn_docs where kind = 'bao' and id = i for update;
+  if cur.id is not null and cur.data->>'tram' is distinct from m then raise exception 'Mã báo ca không hợp lệ'; end if;
+  if coalesce((p->>'huy')::boolean, false) then
+    if cur.id is null then raise exception 'Không tìm thấy ca đã báo'; end if;
+    if cur.data->>'tt' <> 'cho' then raise exception 'Ca này đã được xử lý, không rút lại được'; end if;
+    update bhtn_docs set data = data || '{"tt":"huy"}'::jsonb, ver = ver + 1, updated_at = clock_timestamp(), updated_by = null where kind = 'bao' and id = i returning data into d;
+    return d;
+  end if;
+  if cur.id is not null then return cur.data; end if;   -- bấm gửi lại do mạng chậm
+  so := regexp_replace(sdt, '\D', '', 'g');
+  if length(ten) not between 2 and 120 then raise exception 'Điền tên khách hàng'; end if;
+  if length(so) not between 9 and 12 then raise exception 'Số điện thoại chưa đúng'; end if;
+  if length(dc) not between 3 and 300 then raise exception 'Điền địa chỉ'; end if;
+  if length(loi) not between 2 and 1000 then raise exception 'Điền tình trạng lỗi, không quá 1000 ký tự'; end if;
+  if exists(select 1 from bhtn_docs where kind = 'bao' and not deleted and data->>'tram' = m and data->>'tt' = 'cho' and regexp_replace(data->>'sdt', '\D', '', 'g') = so and data->>'loi' = loi) then raise exception 'Ca này bạn đã báo, đang chờ tiếp nhận'; end if;
+  if (select count(*) from bhtn_docs where kind = 'bao' and data->>'tram' = m and data->>'ngay' = to_char(public.tlc_today(), 'YYYY-MM-DD')) >= 50 then raise exception 'Hôm nay đã báo quá 50 ca. Liên hệ bộ phận Bảo hành'; end if;
+  d := jsonb_build_object('id', i, 'ten', ten, 'sdt', sdt, 'dc', dc, 'loi', loi, 'tho', n, 'tram', m, 'tt', 'cho',
+    'ngay', to_char(public.tlc_today(), 'YYYY-MM-DD'), 'tg', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+  insert into bhtn_docs(kind, id, data) values ('bao', i, d);
+  return d;
+end $$;
+revoke all on function public.bhtn_tho_bao_ca(jsonb), public.bhtn_so_bb(jsonb), public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
   public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) from public, anon;
-grant execute on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
+grant execute on function public.bhtn_tho_bao_ca(jsonb), public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
   public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) to authenticated;
 
 -- Kho ảnh riêng tư "bhtn", tối đa 2 MB mỗi ảnh (trang tự nén trước khi gửi)
@@ -272,6 +303,6 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- Kiểm tra sau khi chạy (phải ra 3 bảng, 10 hàm):
+-- Kiểm tra sau khi chạy (phải ra 3 bảng, 11 hàm):
 select (select count(*) from pg_tables where schemaname = 'public' and tablename like 'bhtn\_%') as so_bang,
        (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'bhtn\_%') as so_ham;
