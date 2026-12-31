@@ -206,6 +206,11 @@ begin
     if a is not null then
       if a !~ ('^' || p_ca || '-[a-z0-9]{6,40}$') then raise exception 'Mã ảnh không hợp lệ'; end if;
       if not exists(select 1 from storage.objects o where o.bucket_id = 'bhtn' and o.name = a || '.jpg') then raise exception 'Ảnh chưa gửi được lên máy chủ'; end if;
+      -- Biên bản chỉ giữ 1 ảnh: gửi ảnh mới thì thay ảnh cũ
+      if a ~ '-bb[a-z0-9]{6,}$' and not coalesce(d->'anh','[]') ? a then
+        d := d || jsonb_build_object('anh', (select coalesce(jsonb_agg(k order by o), '[]') from jsonb_array_elements_text(coalesce(d->'anh','[]')) with ordinality z(k, o)
+          where coalesce(d->'bbx'->>k, case when k ~ '-bb[a-z0-9]{6,}$' then '1' else '0' end) <> '1'));
+      end if;
       if not coalesce(d->'anh','[]') ? a then d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') || to_jsonb(a)); end if;
     else
       if st = 3 and jsonb_array_length(coalesce(d->'anh','[]')) < 2 then raise exception 'Ca đã báo xong phải giữ ít nhất 1 ảnh'; end if;
@@ -274,7 +279,7 @@ begin
   if length(so) not between 9 and 12 then raise exception 'Số điện thoại chưa đúng'; end if;
   if length(dc) not between 3 and 300 then raise exception 'Điền địa chỉ'; end if;
   if length(loi) not between 2 and 1000 then raise exception 'Điền tình trạng lỗi, không quá 1000 ký tự'; end if;
-  if exists(select 1 from bhtn_docs where kind = 'bao' and not deleted and data->>'tram' = m and data->>'tt' = 'cho' and regexp_replace(data->>'sdt', '\D', '', 'g') = so and data->>'loi' = loi) then raise exception 'Ca này bạn đã báo, đang chờ tiếp nhận'; end if;
+  if exists(select 1 from bhtn_docs where kind = 'bao' and not deleted and data->>'tram' = m and data->>'tt' = 'cho' and regexp_replace(data->>'sdt', '\D', '', 'g') = so and data->>'loi' = loi and data->>'dc' = dc) then raise exception 'Ca này bạn đã báo, đang chờ tiếp nhận'; end if;
   if (select count(*) from bhtn_docs where kind = 'bao' and data->>'tram' = m and data->>'ngay' = to_char(public.tlc_today(), 'YYYY-MM-DD')) >= 50 then raise exception 'Hôm nay đã báo quá 50 ca. Liên hệ bộ phận Bảo hành'; end if;
   d := jsonb_build_object('id', i, 'ten', ten, 'sdt', sdt, 'dc', dc, 'loi', loi, 'tho', n, 'tram', m, 'tt', 'cho',
     'ngay', to_char(public.tlc_today(), 'YYYY-MM-DD'), 'tg', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
