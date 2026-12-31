@@ -3,6 +3,7 @@
 --   1. Thợ: có đơn mới được giao (6h đến 21h).
 --   2. Thợ: mỗi ngày một tin nhắc việc chưa xong (từ 7h đến 20h).
 --   3. Trưởng BHN, trưởng BHM: mỗi ngày một tin tổng hợp việc chưa hoàn thành (từ 7h đến 20h).
+--   4. Trưởng BHN, trưởng BHM: ngay khi có ca mới nhập và khi thợ báo xong (6h đến 21h).
 create or replace function public.bhtn_push_viec()
 returns table(alert_key text, title text, body text, url text, sub_id bigint, endpoint text, p256dh text, auth_key text)
 language sql stable security definer set search_path = public as $$
@@ -33,6 +34,16 @@ language sql stable security definer set search_path = public as $$
         count(*) filter (where c.st = 3 and not c.bb) tbb from c, g g2 where c.tho = t.ten) n
     where g.h between 7 and 19),
   tr as (select distinct x.uid from (values (public.dept_approver(public.dept_id_of('BHN'))), (public.dept_approver(public.dept_id_of('BHM')))) x(uid) where x.uid is not null),
+  -- GĐ101: báo ngay cho trưởng bảo hành khi có ca mới nhập (trừ chính người nhập) và khi thợ báo xong, chỉ xét 24 giờ gần nhất
+  ev as (
+    select tr.uid, 'bhtn|camoi|'||c.id||'|'||tr.uid k, 'Có ca bảo hành mới'::text ti,
+      c.id||', '||concat_ws(', ', nullif(c.data->>'dc',''), nullif(c.data->>'tinh',''))||': '||coalesce(c.data->>'sp','')||coalesce(' '||lower(nullif(c.data->>'loi','')),'') b, './bao-hanh.html#ca'::text u
+    from tr, c, g where g.h between 6 and 20 and c.st in (0, 1) and coalesce(c.data->>'tg0','') ~ '^\d{4}-\d\d-\d\dT' and (c.data->>'tg0')::timestamptz > now() - interval '24 hours'
+      and not exists(select 1 from bhtn_log l where l.kind = 'ca' and l.doc_id = c.id and l.ver = 1 and l.by = tr.uid)
+    union all
+    select tr.uid, 'bhtn|xong|'||c.id||'|'||tr.uid||'|'||(c.data->>'tgX'), 'Thợ đã báo xong'::text,
+      c.id||', '||coalesce(c.data->>'tinh','')||': '||c.tho||' báo xong. '||left(coalesce(c.data->>'kq',''), 120), './bao-hanh.html#ca'::text
+    from tr, c, g where g.h between 6 and 20 and c.st = 3 and coalesce(c.data->>'thoBao','') = '1' and coalesce(c.data->>'tgX','') ~ '^\d{4}-\d\d-\d\dT' and (c.data->>'tgX')::timestamptz > now() - interval '24 hours'),
   tong as (
     select tr.uid, 'bhtn|truong|'||tr.uid||'|'||g.d k, 'Bảo hành tại nhà: việc chưa hoàn thành'::text ti,
       concat_ws(', ', case when n.moi > 0 then n.moi||' ca mới chưa sắp xếp' end, case when n.cho > 0 then n.cho||' ca chờ giao thợ' end,
@@ -42,7 +53,7 @@ language sql stable security definer set search_path = public as $$
         count(*) filter (where c.st = 3) hs, count(*) filter (where c.st = 3 and not c.bb) tbb, (select coalesce(sum(lk.sl), 0) from lk) sl from c, g g2) n
     where g.h between 7 and 19)
   select a.k, a.ti, a.b, a.u, s.id, s.endpoint, s.p256dh, s.auth_key
-  from (select * from moi union all select * from nhac union all select * from tong) a
+  from (select * from moi union all select * from nhac union all select * from ev union all select * from tong) a
   join push_subscriptions s on s.profile_id = a.uid and s.active
   where a.b <> '' and not exists(select 1 from push_alert_log l where l.alert_key = a.k)
 $$;
