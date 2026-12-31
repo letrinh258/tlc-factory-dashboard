@@ -1,7 +1,7 @@
 -- =====================================================================
 -- GĐ91: Bảo hành tại nhà (trang bao-hanh.html, mở từ module Bảo hành)
 -- Chạy 1 lần trong Supabase SQL Editor. Chạy lại không mất dữ liệu.
--- CHỈ THÊM MỚI: 3 bảng bhtn_*, 9 hàm bhtn_*, kho ảnh "bhtn".
+-- CHỈ THÊM MỚI: 3 bảng bhtn_*, 10 hàm bhtn_*, kho ảnh "bhtn".
 -- Không sửa bảng, hàm hay quyền nào đang có của Dashboard.
 --
 -- Quyền (hàm bhtn_quyen):
@@ -133,6 +133,12 @@ $$;
 create or replace function public.bhtn_tho_doi_mk() returns void
 language sql security definer set search_path = public as $$ update bhtn_tho set must_change_pw = false where uid = auth.uid() $$;
 
+-- Số ảnh biên bản của ca: mã ảnh bắt đầu bằng "bb", hoặc bộ phận Bảo hành đã chuyển loại (bbx)
+create or replace function public.bhtn_so_bb(d jsonb) returns int
+language sql immutable set search_path = public as $$
+  select count(*)::int from jsonb_array_elements_text(case when jsonb_typeof(d->'anh') = 'array' then d->'anh' else '[]'::jsonb end) k
+   where coalesce(d->'bbx'->>k, case when k ~ '-bb[a-z0-9]{6,}$' then '1' else '0' end) = '1'
+$$;
 -- Toàn bộ dữ liệu của riêng người thợ đang đăng nhập
 create or replace function public.bhtn_tho_du_lieu() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -170,7 +176,8 @@ begin
   if p_viec = 'xong' then
     if st <> 2 then raise exception 'Ca này đã báo xong hoặc chưa giao'; end if;
     if length(trim(coalesce(p->>'kq',''))) < 2 then raise exception 'Ghi ngắn gọn đã làm gì'; end if;
-    if jsonb_array_length(coalesce(d->'anh','[]')) < 1 then raise exception 'Phải có ít nhất 1 ảnh sau khi sửa'; end if;
+    if public.bhtn_so_bb(d) < 1 then raise exception 'Phải có ảnh biên bản xử lý tại công trình. Tải lại trang rồi gửi ở ô Biên bản'; end if;
+    if jsonb_array_length(coalesce(d->'anh','[]')) - public.bhtn_so_bb(d) < 1 then raise exception 'Phải có ít nhất 1 ảnh sau khi sửa'; end if;
     for x in select value from jsonb_array_elements(coalesce(p->'dung','[]')) loop
       select data into v from bhtn_docs where kind = 'dm' and not deleted and data->>'ten' = x->>'vt' limit 1;
       s := (x->>'sl')::numeric;
@@ -201,7 +208,9 @@ begin
       if not coalesce(d->'anh','[]') ? a then d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') || to_jsonb(a)); end if;
     else
       if st = 3 and jsonb_array_length(coalesce(d->'anh','[]')) < 2 then raise exception 'Ca đã báo xong phải giữ ít nhất 1 ảnh'; end if;
+      i := public.bhtn_so_bb(d);
       d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') - (p->>'bo'));
+      if st = 3 and i > 0 and public.bhtn_so_bb(d) = 0 then raise exception 'Ca đã báo xong phải giữ ít nhất 1 ảnh biên bản'; end if;
     end if;
   elsif p_viec = 'gui' then
     i := (p->>'i')::int; x := d->'dung'->i;
@@ -237,7 +246,7 @@ revoke all on public.bhtn_docs, public.bhtn_log, public.bhtn_tho from anon, auth
 grant select on public.bhtn_docs, public.bhtn_log, public.bhtn_tho to authenticated;
 grant select on public.bhtn_docs to service_role;
 grant select, insert, update, delete on public.bhtn_tho to service_role;
-revoke all on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
+revoke all on function public.bhtn_so_bb(jsonb), public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
   public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) from public, anon;
 grant execute on function public.bhtn_quyen(), public.bhtn_luu(jsonb), public.bhtn_tom_tat(),
   public.bhtn_tho_ma(), public.bhtn_tho_toi(), public.bhtn_tho_doi_mk(), public.bhtn_tho_du_lieu(), public.bhtn_tho_bao(text,text,jsonb), public.bhtn_tho_anh(text,boolean) to authenticated;
@@ -259,6 +268,6 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- Kiểm tra sau khi chạy (phải ra 3 bảng, 9 hàm):
+-- Kiểm tra sau khi chạy (phải ra 3 bảng, 10 hàm):
 select (select count(*) from pg_tables where schemaname = 'public' and tablename like 'bhtn\_%') as so_bang,
        (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'bhtn\_%') as so_ham;
