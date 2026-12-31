@@ -212,6 +212,10 @@ begin
       d := d || jsonb_build_object('anh', coalesce(d->'anh','[]') - (p->>'bo'));
       if st = 3 and i > 0 and public.bhtn_so_bb(d) = 0 then raise exception 'Ca đã báo xong phải giữ ít nhất 1 ảnh biên bản'; end if;
     end if;
+  elsif p_viec = 'nop' then
+    if st < 3 or coalesce((d->>'tkh')::numeric, 0) <= 0 then raise exception 'Ca này không có tiền thu của khách'; end if;
+    if coalesce(d->>'thuXN','') <> '' then raise exception 'Khoản này đã được xác nhận rồi'; end if;
+    d := case when coalesce((p->>'bo')::boolean, false) then d - 'thuNop' else d || jsonb_build_object('thuNop', to_char(public.tlc_today(), 'YYYY-MM-DD')) end;
   elsif p_viec = 'gui' then
     i := (p->>'i')::int; x := d->'dung'->i;
     if x is null or st < 3 then raise exception 'Không tìm thấy linh kiện này'; end if;

@@ -28,10 +28,11 @@ language sql stable security definer set search_path = public as $$
   nhac as (
     select t.uid, 'bhtn|nhac|'||t.uid||'|'||g.d k, 'Việc bảo hành chưa xong'::text ti,
       concat_ws(', ', case when n.qh > 0 then n.qh||' ca quá hẹn chưa báo kết quả' end, case when n.nay > 0 then n.nay||' ca hẹn hôm nay' end,
-        case when n.tbb > 0 then n.tbb||' ca thiếu ảnh biên bản' end, case when coalesce(lk.chua_gui,0) > 0 then lk.chua_gui||' linh kiện cũ chưa trả về nhà máy' end) b, './bao-hanh.html#tviec'::text u
+        case when n.tbb > 0 then n.tbb||' ca thiếu ảnh biên bản' end, case when coalesce(lk.chua_gui,0) > 0 then lk.chua_gui||' linh kiện cũ chưa trả về nhà máy' end, case when n.thu > 0 then n.thu||' khoản thu của khách chưa nộp về công ty' end) b, './bao-hanh.html#tviec'::text u
     from g, t left join lk on lk.tho = t.ten
       cross join lateral (select count(*) filter (where c.st = 2 and c.hen <> '' and c.hen < g2.d::text) qh, count(*) filter (where c.st = 2 and c.hen = g2.d::text) nay,
-        count(*) filter (where c.st = 3 and not c.bb) tbb from c, g g2 where c.tho = t.ten) n
+        count(*) filter (where c.st = 3 and not c.bb) tbb,
+        count(*) filter (where c.st > 2 and coalesce(nullif(c.data->>'tkh','')::numeric, 0) > 0 and coalesce(c.data->>'thuXN','') = '' and coalesce(c.data->>'thuNop','') = '' and coalesce(c.data->>'thuG','tho') <> 'cty') thu from c, g g2 where c.tho = t.ten) n
     where g.h between 7 and 19),
   tr as (select distinct x.uid from (values (public.dept_approver(public.dept_id_of('BHN'))), (public.dept_approver(public.dept_id_of('BHM')))) x(uid) where x.uid is not null),
   -- GĐ101: báo ngay cho trưởng bảo hành khi có ca mới nhập (trừ chính người nhập) và khi thợ báo xong, chỉ xét 24 giờ gần nhất
@@ -48,9 +49,9 @@ language sql stable security definer set search_path = public as $$
     select tr.uid, 'bhtn|truong|'||tr.uid||'|'||g.d k, 'Bảo hành tại nhà: việc chưa hoàn thành'::text ti,
       concat_ws(', ', case when n.moi > 0 then n.moi||' ca mới chưa sắp xếp' end, case when n.cho > 0 then n.cho||' ca chờ giao thợ' end,
         case when n.qh > 0 then n.qh||' ca quá hẹn thợ chưa báo' end, case when n.hs > 0 then n.hs||' ca chờ hồ sơ' end, case when n.tbb > 0 then n.tbb||' ca thiếu biên bản' end,
-        case when n.sl > 0 then n.sl||' linh kiện cũ chưa trả về nhà máy' end) b, './'::text u
+        case when n.sl > 0 then n.sl||' linh kiện cũ chưa trả về nhà máy' end, case when n.thu > 0 then n.thu||' khoản thu của khách chưa xác nhận' end) b, './'::text u
     from g, tr cross join lateral (select count(*) filter (where c.st = 0) moi, count(*) filter (where c.st = 1) cho, count(*) filter (where c.st = 2 and c.hen <> '' and c.hen < g2.d::text) qh,
-        count(*) filter (where c.st = 3) hs, count(*) filter (where c.st = 3 and not c.bb) tbb, (select coalesce(sum(lk.sl), 0) from lk) sl from c, g g2) n
+        count(*) filter (where c.st = 3) hs, count(*) filter (where c.st > 2 and coalesce(nullif(c.data->>'tkh','')::numeric, 0) > 0 and coalesce(c.data->>'thuXN','') = '') thu, count(*) filter (where c.st = 3 and not c.bb) tbb, (select coalesce(sum(lk.sl), 0) from lk) sl from c, g g2) n
     where g.h between 7 and 19)
   select a.k, a.ti, a.b, a.u, s.id, s.endpoint, s.p256dh, s.auth_key
   from (select * from moi union all select * from nhac union all select * from ev union all select * from tong) a
