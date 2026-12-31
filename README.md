@@ -32,3 +32,7 @@ Hệ thống điều hành nhà máy TLC Lighting: Dashboard GĐNM, giao việc,
 - GĐ3 Đăng nhập, phân quyền – nghiệm thu đạt 01/11
 - GĐ4 Giao việc, báo cáo ngày 14 vị trí – đang nghiệm thu
 - GĐ6b Vị trí tự tạo (GĐNM tự thêm vị trí, không cần SQL) + nhập 1 lần 16 nhân sự theo danh sách 02/11 – chờ chạy `09_vi_tri.sql` rồi bấm nút trong Quản lý tài khoản
+
+## Thông báo Bảo hành tại nhà (GĐ98)
+- Chạy `supabase/98_bh_thong_bao_day.sql` (sau file 39, 91), rồi cập nhật Edge Function `send-push` bằng `supabase/functions/send-push/index.ts` (Verify JWT vẫn TẮT, hàm kiểm tra CRON_SECRET).
+- Thợ bấm Thông báo → Bật thông báo trên máy này. iPhone phải thêm trang vào Màn hình chính trước.

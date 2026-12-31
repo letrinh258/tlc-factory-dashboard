@@ -23,19 +23,59 @@ const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") || "mailto:tlc-dashboard@exa
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 
+// GĐ98: tin riêng của Bảo hành tại nhà (thợ có đơn mới, nhắc việc chưa xong, tổng hợp cho trưởng bảo hành).
+// Hàm bhtn_push_viec trả về từng tin kèm máy nhận và đã loại tin gửi rồi. Lỗi ở phần này không ảnh hưởng phần cảnh báo chung.
+type Tin = { alert_key: string; title: string; body: string; url: string; endpoint: string; p256dh: string; auth_key: string };
+// deno-lint-ignore no-explicit-any
+async function guiBaoHanh(sb: any): Promise<unknown> {
+  try {
+    const { data, error } = await sb.rpc("bhtn_push_viec");
+    if (error) return { error: error.message };
+    const nhom = new Map<string, Tin[]>();
+    for (const t of (data || []) as Tin[]) nhom.set(t.alert_key, [...(nhom.get(t.alert_key) || []), t]);
+    let sent = 0;
+    const dead = new Set<string>();
+    for (const [key, ds] of nhom) {
+      let loiTam = 0, duoc = 0;
+      for (const t of ds) {
+        if (dead.has(t.endpoint)) continue;
+        try {
+          await webpush.sendNotification(
+            { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth_key } },
+            JSON.stringify({ title: t.title, body: t.body, tag: key, url: t.url }),
+          );
+          duoc++;
+        } catch (err) {
+          const st = err && typeof err === "object" && "statusCode" in err ? (err as { statusCode: number }).statusCode : null;
+          if (st === 404 || st === 410) dead.add(t.endpoint);
+          else loiTam++;
+        }
+      }
+      sent += duoc;
+      // Chỉ lỗi tạm thời thì để lần chạy sau gửi lại
+      if (duoc || !loiTam) await sb.from("push_alert_log").upsert({ alert_key: key }, { onConflict: "alert_key", ignoreDuplicates: true });
+    }
+    if (dead.size) await sb.from("push_subscriptions").update({ active: false }).in("endpoint", [...dead]);
+    return { tin: nhom.size, sent, dead: dead.size };
+  } catch (e) {
+    return { error: String(e) };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (!CRON_SECRET || req.headers.get("x-cron-secret") !== CRON_SECRET) {
     return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "Content-Type": "application/json" } });
   }
 
   const sb = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+  const baoHanh = await guiBaoHanh(sb);
 
   const { data: alerts, error: alertErr } = await sb.rpc("push_check_alerts");
   if (alertErr) {
     return new Response(JSON.stringify({ error: alertErr.message }), { status: 500, headers: { "Content-Type": "application/json" } });
   }
   if (!alerts || alerts.length === 0) {
-    return new Response(JSON.stringify({ sent: 0, newAlerts: 0 }), { headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ sent: 0, newAlerts: 0, baoHanh }), { headers: { "Content-Type": "application/json" } });
   }
 
   // Chỉ giữ alert_key CHƯA có trong push_alert_log (chống gửi trùng)
@@ -45,7 +85,7 @@ Deno.serve(async (req: Request) => {
   const fresh = alerts.filter((a: { alert_key: string }) => !sentSet.has(a.alert_key));
 
   if (fresh.length === 0) {
-    return new Response(JSON.stringify({ sent: 0, newAlerts: 0 }), { headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ sent: 0, newAlerts: 0, baoHanh }), { headers: { "Content-Type": "application/json" } });
   }
 
   const { data: subs, error: subErr } = await sb.rpc("push_overview_subscriptions");
@@ -80,7 +120,7 @@ Deno.serve(async (req: Request) => {
     await sb.from("push_subscriptions").update({ active: false }).in("endpoint", deadEndpoints);
   }
 
-  return new Response(JSON.stringify({ sent, newAlerts: fresh.length, deadEndpoints: deadEndpoints.length }), {
+  return new Response(JSON.stringify({ sent, newAlerts: fresh.length, deadEndpoints: deadEndpoints.length, baoHanh }), {
     headers: { "Content-Type": "application/json" },
   });
 });

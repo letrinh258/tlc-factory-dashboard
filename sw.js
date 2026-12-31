@@ -23,8 +23,10 @@ self.addEventListener("notificationclick", (event) => {
   const url = (event.notification.data && event.notification.data.url) || "./";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      // Trang thợ (bao-hanh.html): chỉ chuyển tới đúng trang đó, không nhầm sang tab Dashboard
+      const trang = url.replace(/^\.\//, "").split("#")[0];
       for (const c of list) {
-        if ("focus" in c) return c.focus();
+        if ("focus" in c && (!trang || c.url.includes(trang))) return c.focus();
       }
       if (self.clients.openWindow) return self.clients.openWindow(url);
     }),
