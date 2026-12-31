@@ -97,7 +97,7 @@ declare h date := public.tlc_today();
 begin
   if public.bhtn_quyen() < 0 then return null; end if;
   return (with c as (select data, (data->>'st')::int st from bhtn_docs where kind = 'ca' and not deleted),
-    n as (select c.data->>'tho' tho, (date_trunc('month', (c.data->>'xong')::date) + interval '1 month - 1 day')::date han, coalesce((x->>'sl')::numeric, 0) sl
+    n as (select c.data->>'tho' tho, (date_trunc('month', (c.data->>'xong')::date) + interval '24 days')::date han, coalesce((x->>'sl')::numeric, 0) sl
           from c, jsonb_array_elements(case when jsonb_typeof(c.data->'dung') = 'array' then c.data->'dung' else '[]'::jsonb end) x
           where c.st > 2 and coalesce(c.data->>'xong','') <> '' and coalesce(x->>'nhan','') = '' and coalesce(x->>'kth','') = '')
     select json_build_object('quyen', public.bhtn_quyen(),
