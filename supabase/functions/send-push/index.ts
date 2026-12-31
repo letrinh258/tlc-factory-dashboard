@@ -43,6 +43,7 @@ async function guiBaoHanh(sb: any): Promise<unknown> {
           await webpush.sendNotification(
             { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth_key } },
             JSON.stringify({ title: t.title, body: t.body, tag: key, url: t.url }),
+            { urgency: "high", TTL: 86400 }, // máy đang khóa màn hình vẫn hiện ngay
           );
           duoc++;
         } catch (err) {
